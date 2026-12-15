@@ -3,7 +3,7 @@
 // Each player sees every ad once, in random order, before any of them comes round again.
 import { framed, closeLayer, level } from './prank.js';
 
-export const ADS = Array.from({ length: 8 }, (_, i) => `media/ads/ad-${i + 1}.mp4`);
+export const ADS = Array.from({ length: 6 }, (_, i) => `media/ads/ad-${i + 1}.mp4`);
 
 // The ads this browser has already shown, kept between visits.
 const SEEN = 'box-ads-seen';
