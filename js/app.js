@@ -7,7 +7,7 @@ import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
 import { runPrank, raceControl, PRANKS } from './prank.js';
 import { cheatPane } from './cheats.js';
-import { playAd } from './ads.js';
+import { playAd, nextAd, watchAd, stopWatching } from './ads.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -550,6 +550,7 @@ function render() {
   if (openTile !== null && dialog.open) showTile(openTile);
   syncWheel(s);
   syncVote(s);
+  syncAd(s);
 }
 
 // ---------- Last-chance roulette ----------
@@ -594,6 +595,16 @@ function syncWheel(s) {
     if (wheel.pending) { wheel.pending.resolve(r.n); wheel.pending = null; }
     else { wheel.ui.show(r.bet, r.stake, r.cash ?? 0); wheel.ui.spin(r.n); }
   }
+}
+
+// ---------- Someone else's ad break ----------
+// While a player in the gravel watches an ad, everyone else gets the same ad, which they may close.
+let adSeen = 0;
+function syncAd(s) {
+  const id = s.phase === 'play' ? s.watching : null;
+  if (!id || id === me || !s.adSrc) { stopWatching(); return; }
+  if (!adSeen || adSeen.id !== id || adSeen.src !== s.adSrc) adSeen = { id, src: s.adSrc, k: `${id}:${s.adSrc}:${Date.now()}` };
+  watchAd(adSeen.k, s.adSrc, esc(pl(s, id)?.name ?? 'A driver'));
 }
 
 // ---------- The casino vote ----------
@@ -1007,7 +1018,7 @@ document.addEventListener('click', e => {
   if (!b || b.disabled) return;
   const d = b.dataset;
   if (d.do) DO[d.do]();
-  else if (d.act === 'ad') { send({ t: 'adStart' }); playAd(ok => send({ t: 'adDone', skip: !ok })); }
+  else if (d.act === 'ad') { const src = nextAd(); send({ t: 'adStart', src }); playAd(src, ok => send({ t: 'adDone', skip: !ok })); }
   else if (d.act === 'bust?') confirmBox('Give up and leave the game to the others?', 'Give up', () => send({ t: 'bust' }));
   else if (d.act) {
     if (busy && !view?.auction && screen === 'game') return;

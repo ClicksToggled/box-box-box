@@ -732,3 +732,21 @@ html:has(main.home)::-webkit-scrollbar { display: none; }
 .spy p.out { opacity: 0; translate: -8px 0; }
 @keyframes spy-in { from { opacity: 0; translate: -10px 0; } }
 @media (prefers-reduced-motion: reduce) { .spy p { animation: none; transition: none; } }
+
+/* Someone else's ad break: the same ad, which you may close down to the "We'll be right back" card */
+.pk-adwatch .pk-media { position: relative; }
+.pk-adtag { display: inline-block; padding: 2px 8px; border-radius: 2px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.pk-adwatch .pk-adtag { margin-right: 2px; }
+.pk-sound { position: absolute; left: 10px; bottom: 10px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; color: #fff; background: rgb(0 0 0 / .62); box-shadow: 0 0 0 1px rgb(255 255 255 / .25); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pk-sound:hover { background: rgb(0 0 0 / .8); }
+.pk-sound:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.pk-adwatch .pk-frame { display: block; }
+.pk-slate { display: none; flex-direction: column; align-items: center; gap: 10px; padding: 28px 24px 22px; text-align: center; }
+.pk-slate strong { font-size: 22px; }
+.pk-slate p { margin: 0; color: var(--muted); }
+.pk-slate p b { color: var(--text); font-variant-numeric: tabular-nums; }
+.pk-adwatch.pk-closed .pk-frame > header, .pk-adwatch.pk-closed .pk-media { display: none; }
+.pk-adwatch.pk-closed .pk-slate { display: flex; }
+.pk-adwatch.pk-closed .pk-frame { animation: none; }
+.prank.pk-adwatch.pk-closed { pointer-events: none; background: rgb(6 6 10 / .3); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.pk-adwatch.pk-closed .pk-frame { pointer-events: auto; }

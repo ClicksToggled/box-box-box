@@ -261,7 +261,7 @@ const rest = s => { s.step = s.again ? 'roll' : 'end'; };
 
 function nextTurn(s) {
   if (s.phase !== 'play') return;
-  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null; s.watching = null;
+  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null; s.watching = null; s.adSrc = null;
   do {
     s.turn++;
     if (s.turn >= s.players.length) {
@@ -449,14 +449,17 @@ const MOVES = {
     say(s, 'good', 'uses a tow pass and rejoins the track.', p.id);
   },
   // Watching a sponsor's ad pays for a free push out of the gravel. The turn clock waits while it plays.
-  adStart(s, p) {
+  adStart(s, p, a) {
     const e = blocked(s, p, 'roll'); if (e) return e;
     if (!p.gravel) return "You're not in the gravel.";
+    // The watcher's own browser picks the ad from the ones it hasn't seen; everyone else plays that same one.
+    const src = String(a?.src ?? '');
     s.watching = p.id;
+    s.adSrc = /^media\/ads\/[\w-]+\.mp4$/.test(src) ? src : null;
   },
   adDone(s, p, a) {
     if (s.watching !== p.id) return "The ad didn't count. Try again.";
-    s.watching = null;
+    s.watching = null; s.adSrc = null;
     if (a.skip) return;
     p.gravel = 0;
     say(s, 'good', 'watches an ad and the sponsor pays for a push out of the gravel.', p.id);

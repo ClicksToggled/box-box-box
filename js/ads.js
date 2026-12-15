@@ -15,7 +15,8 @@ function shuffle(list) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-function nextAd() {
+// Only the watcher's deck moves: what someone else has seen never changes what you get next.
+export function nextAd() {
   const recent = read(RECENT);
   let deck = read(DECK).filter(src => ADS.includes(src));
   if (!deck.length) {
@@ -30,8 +31,7 @@ function nextAd() {
   return src;
 }
 
-export function playAd(done) {
-  const src = nextAd();
+export function playAd(src, done) {
   const el = framed('adbreak', 'Ad · your free push in <b class="pk-left">…</b>', `<video src="${src}" playsinline preload="auto"></video>`);
   const v = el.querySelector('video'), left = el.querySelector('.pk-left');
   v.volume = level();
@@ -48,4 +48,34 @@ export function playAd(done) {
   // No controls, so it can't be skipped. If the tab hides, the ad waits for you.
   v.play().catch(() => { v.muted = true; v.play().catch(() => finish(false)); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !over) v.play().catch(() => {}); });
+}
+
+// Everyone else sees the same ad, muted at first, with a Close button. Closing it leaves the "We'll be right back"
+// card while the ad keeps running underneath, so the countdown stays right and Watch along picks it back up.
+const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+let watch = null;
+export function watchAd(key, src, name) {
+  if (watch?.key === key) return;
+  stopWatching();
+  const el = framed('adwatch', `<span class="pk-adtag">Ad break</span> ${name} is back in <b class="pk-left">…</b>`,
+    `<video src="${src}" playsinline muted autoplay preload="auto"></video>
+     <button type="button" class="pk-sound" aria-pressed="false">Sound on</button>
+     <button type="button" class="pk-close" aria-label="Close the ad">${X}</button>`,
+    `<div class="pk-slate"><span class="pk-adtag">Ad break</span><strong>We'll be right back</strong>
+     <p>${name} is watching a sponsor's ad · back in <b class="pk-left">…</b></p>
+     <button type="button" class="btn pk-along">Watch along</button></div>`);
+  const v = el.querySelector('video'), sound = el.querySelector('.pk-sound');
+  v.volume = level();
+  v.ontimeupdate = () => { if (v.duration) el.querySelectorAll('.pk-left').forEach(b => { b.textContent = `${Math.max(0, Math.ceil(v.duration - v.currentTime))}s`; }); };
+  v.onended = () => el.querySelectorAll('.pk-left').forEach(b => { b.textContent = 'a moment'; });
+  v.play().catch(() => {});
+  el.querySelector('.pk-close').onclick = () => { el.classList.add('pk-closed'); el.querySelector('.pk-along').focus(); };
+  el.querySelector('.pk-along').onclick = () => { el.classList.remove('pk-closed'); v.play().catch(() => {}); };
+  sound.onclick = () => { v.muted = !v.muted; sound.setAttribute('aria-pressed', String(!v.muted)); sound.textContent = v.muted ? 'Sound on' : 'Sound off'; };
+  watch = { key, el };
+}
+export function stopWatching() {
+  if (!watch) return;
+  closeLayer('adwatch', watch.el);
+  watch = null;
 }
