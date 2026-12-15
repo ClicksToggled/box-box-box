@@ -6,6 +6,10 @@ An original, unofficial game. It is not connected to any racing series, team or 
 
 There is no server to run. Players' browsers connect directly to each other.
 
+**Play it:** https://clickstoggled.github.io/box-box-box/
+
+Open the link, type your name and choose **Join the lobby**. The first person in is the leader and starts the race for everyone.
+
 ## Put it online with GitHub Pages
 
 1. Create a repository on GitHub and push these files to its `main` branch.
