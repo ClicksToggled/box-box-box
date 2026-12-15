@@ -1,0 +1,291 @@
+// Connects everyone who opens the same link, browser to browser.
+// One browser hosts: it runs the rules and sends the state to the others.
+// If the host disappears, the next player takes over with the last state they saw.
+import { newGame, addPlayer, act, endAuction, say, pl, cur } from './engine.js';
+import { autoMove } from './bot.js';
+import { PACE } from './board.js';
+
+const CDN = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
+const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
+
+export const BID_TIME = 9000;
+
+// Seats are public; the key that claims one is not. Only its hash is shared.
+export function hash(str) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const ch of str) {
+    const c = ch.codePointAt(0);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (b >>> 0).toString(36) + (a >>> 0).toString(36);
+}
+
+const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Rookie';
+
+function loadPeer() {
+  if (window.Peer) return Promise.resolve();
+  return CDN.reduce((chain, src) => chain.catch(() => new Promise((ok, no) => {
+    const el = Object.assign(document.createElement('script'), { src, onload: ok, onerror: no });
+    document.head.append(el);
+  })), Promise.reject());
+}
+
+export class Room {
+  // on: { state(s), me(id), status(kind), error(text) }
+  constructor({ id, key, name, color, solo, saved, hostFirst, on }) {
+    Object.assign(this, { id, key, name: cleanName(name), color, solo, on });
+    this.state = saved || null;
+    this.role = null;
+    this.me = null;
+    this.conns = new Map();
+    this.memo = {};
+    this.awaySince = {};
+    this.closed = false;
+    this.beat = setInterval(() => this.heartbeat(), PING);
+    if (solo) this.becomeHost();
+    else this.connect(hostFirst, 0);
+  }
+
+  async connect(hostFirst, hostDelay) {
+    const hostAfter = Date.now() + hostDelay;
+    this.on.status('connecting');
+    try { await loadPeer(); } catch { this.on.status('blocked'); return; }
+    let host = hostFirst;
+    while (!this.closed && !this.role) {
+      if (host && Date.now() >= hostAfter) await this.tryHost();
+      else await this.tryGuest();
+      host = !host;
+      if (!this.role && !this.closed) await new Promise(r => setTimeout(r, 900));
+    }
+  }
+
+  tryHost() {
+    return new Promise(done => {
+      const peer = new window.Peer(this.id);
+      const fail = () => { if (this.role !== 'host' || this.peer !== peer) peer.destroy(); done(); };
+      const timer = setTimeout(fail, 8000);
+      peer.on('open', () => {
+        clearTimeout(timer);
+        if (this.role) return;
+        if (this.closed) { peer.destroy(); return; }
+        this.peer = peer;
+        this.becomeHost();
+        done();
+      });
+      peer.on('connection', c => this.accept(c));
+      // Existing connections survive losing the matchmaking server, so just rejoin it.
+      peer.on('disconnected', () => { if (!this.closed && this.peer === peer) setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000); });
+      peer.on('error', () => { if (this.peer !== peer) { clearTimeout(timer); fail(); } });
+    });
+  }
+
+  tryGuest() {
+    return new Promise(done => {
+      const peer = new window.Peer();
+      let settled = false;
+      const fail = () => { if (settled) return; settled = true; clearTimeout(timer); peer.destroy(); done(); };
+      const timer = setTimeout(fail, 9000);
+      peer.on('error', fail);
+      peer.on('open', () => {
+        const c = peer.connect(this.id, { reliable: true });
+        c.on('open', () => c.send(JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color })));
+        c.on('data', raw => {
+          const m = JSON.parse(raw);
+          if (!settled) {
+            settled = true; clearTimeout(timer);
+            this.role = 'guest'; this.peer = peer; this.hostConn = c;
+            this.on.status('online');
+            done();
+          }
+          this.heard = Date.now();
+          if (m.t === 'state') { this.state = m.s; if (this.me !== m.you) { this.me = m.you; this.on.me(m.you); } this.on.state(m.s); }
+          if (m.t === 'err') this.on.error(m.m);
+          if (m.t === 'bye') this.lostHost();
+        });
+        c.on('close', () => { if (!settled) fail(); else if (this.hostConn === c) this.lostHost(); });
+      });
+    });
+  }
+
+  lostHost() {
+    if (this.role !== 'guest' || this.closed) return;
+    this.role = null; this.hostConn = null;
+    this.peer.destroy();
+    const s = this.state;
+    const heirs = s.players.filter(p => !p.bot && !p.away && p.id !== s.hostId).map(p => p.id);
+    const rank = heirs.indexOf(this.me);
+    // Give a refreshing host a moment to come back before the next player steps in.
+    this.connect(false, 7000 + (rank < 0 ? 60000 : rank * 8000));
+  }
+
+  heartbeat() {
+    const now = Date.now();
+    if (this.role === 'guest') {
+      if (this.hostConn.open) this.hostConn.send('{"t":"ping"}');
+      if (now - this.heard > LOST) this.lostHost();
+    } else if (this.role === 'host') {
+      for (const [c, info] of this.conns) {
+        if (now - info.heard > LOST) { this.drop(c); c.close(); }
+        else if (c.open) c.send('{"t":"ping"}');
+      }
+    }
+  }
+
+  // ---- Hosting ----
+
+  becomeHost() {
+    this.role = 'host';
+    const s = (this.state ||= newGame());
+    const seat = this.seat(s, hash(this.key), this.name, this.color);
+    const former = s.hostId;
+    if (seat) s.hostId = seat.id;
+    for (const p of s.players) if (!p.bot && p !== seat) this.setAway(p, true);
+    if (s.phase === 'lobby') s.players = s.players.filter(p => !p.away);
+    if (former && seat && former !== seat.id) say(s, 'info', 'is now hosting the game.', seat.id);
+    this.me = seat?.id ?? null;
+    this.on.me(this.me);
+    this.on.status(this.solo ? 'solo' : 'online');
+    s.fx = [];
+    this.publish();
+  }
+
+  seat(s, auth, name, color) {
+    let p = s.players.find(q => q.auth === auth);
+    if (!p) {
+      // A friend back on a new device or tab reclaims their empty seat by name.
+      p = s.players.find(q => q.away && q.name.toLowerCase() === name.toLowerCase());
+      if (p) p.auth = auth;
+    }
+    if (p) { this.setAway(p, false); return p; }
+    const base = name;
+    for (let n = 2; s.players.some(q => q.name === name); n++) name = `${base.slice(0, 12)} ${n}`;
+    return addPlayer(s, { name, color, auth });
+  }
+
+  setAway(p, away) {
+    if (p.away === away) return;
+    p.away = away;
+    if (away) this.awaySince[p.id] = Date.now();
+  }
+
+  accept(c) {
+    c.on('data', raw => {
+      let m;
+      try { m = JSON.parse(raw); } catch { return; }
+      const info = this.conns.get(c);
+      if (info) info.heard = Date.now();
+      if (m.t === 'hello' && !info && typeof m.key === 'string') {
+        const s = this.state, before = s.players.length;
+        const p = this.seat(s, hash(m.key), cleanName(m.name), m.color);
+        for (const [old, i] of this.conns) if (p && i.id === p.id) { this.conns.delete(old); old.close(); }
+        this.conns.set(c, { id: p?.id ?? null, heard: Date.now() });
+        s.fx = s.players.length > before ? [{ t: 'join' }] : [];
+        if (p && s.phase !== 'lobby') say(s, 'info', 'is back in the race.', p.id);
+        this.publish();
+      } else if (info && m.t === 'act') this.handle(info.id, m.a, c);
+    });
+    c.on('close', () => this.drop(c));
+  }
+
+  drop(c) {
+    const info = this.conns.get(c);
+    if (!info) return;
+    this.conns.delete(c);
+    const s = this.state, p = pl(s, info.id);
+    if (!p) return;
+    if (s.phase === 'lobby') s.players = s.players.filter(q => q !== p);
+    else { this.setAway(p, true); say(s, 'info', 'lost connection. Their car drives itself until they return.', p.id); }
+    s.fx = [];
+    this.publish();
+  }
+
+  handle(id, a, conn) {
+    const s = this.state;
+    if (a?.t === 'chat') {
+      const text = String(a.m ?? '').trim().slice(0, 200);
+      if (!text || !pl(s, id)) return;
+      s.fx = [{ t: 'chat' }];
+      say(s, 'chat', text, id);
+    } else {
+      const e = act(s, id, a);
+      if (e) { conn ? conn.send(JSON.stringify({ t: 'err', m: e })) : this.on.error(e); return; }
+    }
+    this.publish();
+  }
+
+  publish() {
+    const s = this.state;
+    this.tick();
+    s.seq++;
+    for (const [c, info] of this.conns) {
+      if (info.id && !pl(s, info.id)) info.id = null;
+      if (c.open) c.send(JSON.stringify({ t: 'state', s, you: info.id }));
+    }
+    this.on.state(structuredClone(s));
+    this.schedule();
+  }
+
+  // The turn clock. It waits during auctions. When it runs out, the car drives itself for the rest of the turn.
+  tick() {
+    const s = this.state, now = Date.now(), total = (s.settings.timer || 0) * 1000;
+    clearTimeout(this.bell);
+    if (s.phase !== 'play' || !total) { s.clock = null; this.turnKey = null; return; }
+    const key = `${s.round}:${s.turn}:${s.doubles}`;
+    if (key !== this.turnKey) { this.turnKey = key; this.deadline = now + total; this.paused = 0; }
+    if (s.auction) this.paused ||= now;
+    else if (this.paused) { this.deadline += now - this.paused; this.paused = 0; }
+    const left = Math.max(0, this.deadline - (this.paused || now));
+    s.clock = { left, total };
+    if (left && !this.paused) this.bell = setTimeout(() => {
+      const p = cur(s);
+      s.fx = [];
+      if (!p.bot && !p.away) say(s, 'info', 'runs out of time, so the car drives itself.', p.id);
+      this.publish();
+    }, left + 50);
+  }
+
+  drivesItself(p) {
+    const s = this.state, late = s.clock?.left === 0 && !s.auction;
+    return p.bot || p.away || (late && (p === cur(s) || s.debts[0]?.from === p.id));
+  }
+
+  schedule() {
+    const s = this.state;
+    clearTimeout(this.auto);
+    const lot = s.auction ? `${s.round}:${s.turn}:${s.auction.tile}:${s.auction.n}` : null;
+    if (lot !== this.lot) {
+      this.lot = lot;
+      clearTimeout(this.gavel);
+      if (lot) this.gavel = setTimeout(() => { s.fx = []; endAuction(s); this.publish(); }, BID_TIME);
+    }
+    const next = autoMove(s, p => this.drivesItself(p), { ...this.memo });
+    if (!next) return;
+    // Wait for the animation of the last move, then pause like a person would.
+    const walk = s.fx.reduce((ms, f) => ms + (f.t === 'roll' ? PACE.roll + PACE.result : f.t === 'move' ? PACE.walk(f.steps) + 150 : ['fly', 'card', 'start'].includes(f.t) ? PACE[f.t] : 0), 0);
+    let wait = walk + (s.auction ? 700 + Math.random() * 1300 : 900);
+    if (next.p.away && !s.auction) wait = Math.max(wait, (this.awaySince[next.p.id] ?? 0) + AWAY_GRACE - Date.now());
+    this.auto = setTimeout(() => {
+      const m = autoMove(s, p => this.drivesItself(p), this.memo);
+      if (m) this.handle(m.p.id, m.a);
+    }, wait);
+  }
+
+  // ---- Shared ----
+
+  send(a) {
+    if (this.role === 'host') this.handle(this.me, a);
+    else if (this.role === 'guest') this.hostConn.send(JSON.stringify({ t: 'act', a }));
+    else this.on.error('Reconnecting. Try again in a moment.');
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.beat); clearTimeout(this.auto); clearTimeout(this.gavel); clearTimeout(this.bell);
+    for (const c of this.conns.keys()) if (c.open) c.send('{"t":"bye"}');
+    this.peer?.destroy();
+  }
+}

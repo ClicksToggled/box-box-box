@@ -1,0 +1,1 @@
+{ "name": "box-box-box", "private": true, "type": "module", "scripts": { "test": "node test/simulate.js" } }

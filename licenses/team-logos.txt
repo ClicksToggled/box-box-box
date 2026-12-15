@@ -1,0 +1,9 @@
+Team emblems (js/teams.js) and the team radio sound (audio/team-radio.mp3)
+
+The emblems are trademarks of their teams, and the radio sound belongs to its owner.
+They are used here for a private game between friends. Box Box Box is not linked to Formula 1 or any team.
+Remove or replace them before sharing the game publicly or using it commercially.
+
+Drawings: McLaren, Ferrari, Red Bull, Mercedes, Aston Martin, Audi and Cadillac from Simple Icons (CC0).
+Alpine, Haas and Racing Bulls cropped from files on Wikimedia Commons and Wikipedia.
+Williams redrawn after the "Williams Racing Monogram" file on Wikimedia Commons (CC BY-SA 4.0).

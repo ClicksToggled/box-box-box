@@ -1,0 +1,451 @@
+// Pure game rules. The state is plain JSON; only the hosting browser runs act().
+import { TILES, SIZE, GRAVEL, TYRE_RENT, GROUPS, inGroup, DEPOTS, LABS, CARDS, COLORS, MAX_PLAYERS, WEATHER } from './board.js';
+
+export const DEFAULTS = { cash: 1500, auctions: true, weather: true, pot: true, rounds: 0, timer: 75 };
+const ALLOWED = { cash: [1000, 1500, 2000, 2500], auctions: [true, false], weather: [true, false], pot: [true, false], rounds: [0, 15, 25, 40], timer: [0, 45, 75, 120] };
+export const GRAVEL_FEE = 50;
+export const PASS_PAY = 200;
+export const LAND_PAY = 300;
+
+const rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+const isInt = n => Number.isSafeInteger(n) && n >= 0;
+
+export function newGame() {
+  return { phase: 'lobby', settings: { ...DEFAULTS }, hostId: null, players: [], own: {}, log: [], logN: 0, fx: [], seq: 0, nextId: 1, trades: [], debts: [] };
+}
+export const pl = (s, id) => s.players.find(p => p.id === id);
+export const cur = s => s.players[s.turn];
+export const alive = s => s.players.filter(p => !p.out);
+export const ownerOf = (s, i) => s.own[i]?.o;
+export const tilesOf = (s, id) => Object.keys(s.own).map(Number).filter(i => s.own[i].o === id);
+export const hasSet = (s, id, g) => inGroup[g].every(i => ownerOf(s, i) === id);
+export const mortgageValue = i => TILES[i].price / 2;
+export const redeemCost = i => Math.ceil(TILES[i].price * 0.55);
+export const weatherOf = s => (s.settings.weather ? (s.round - 1) % 4 : 1);
+
+export function say(s, k, text, p) {
+  s.log.push({ n: ++s.logN, k, text, p });
+  if (s.log.length > 70) s.log.shift();
+}
+
+export function addPlayer(s, { name, color, bot = false, auth = null }) {
+  if (s.phase !== 'lobby' || s.players.length >= MAX_PLAYERS) return null;
+  const free = COLORS.map((_, i) => i).filter(i => !s.players.some(p => p.color === i));
+  const p = { id: 'p' + s.nextId++, name, auth, bot, away: false, color: free.includes(color) ? color : free[0], cash: 0, pos: 0, gravel: 0, tows: 0, out: false };
+  s.players.push(p);
+  return p;
+}
+
+export function rentFor(s, i, dice = 7) {
+  const t = TILES[i], o = s.own[i];
+  if (!o || o.m) return 0;
+  const weather = weatherOf(s);
+  if (t.type === 'tyres') {
+    const n = DEPOTS.filter(f => ownerOf(s, f) === o.o && !s.own[f].m).length;
+    return TYRE_RENT[n] * (weather === 2 ? 2 : weather === 0 ? 0.5 : 1);
+  }
+  if (t.type === 'lab') return dice * (LABS.every(w => ownerOf(s, w) === o.o) ? 12 : 5);
+  let r = t.rent[o.h];
+  if (!o.h && hasSet(s, o.o, t.g)) r *= 2;
+  if (GROUPS[t.g].street) r *= weather === 0 ? 1.5 : weather === 2 ? 0.5 : 1;
+  return Math.round(r);
+}
+
+export function worth(s, id) {
+  const p = pl(s, id);
+  if (p.out) return 0;
+  return tilesOf(s, id).reduce((sum, i) => {
+    const o = s.own[i];
+    return sum + (o.m ? TILES[i].price / 2 : TILES[i].price) + (o.h ? o.h * GROUPS[TILES[i].g].build : 0);
+  }, p.cash);
+}
+
+// Debts are paid in order as soon as the debtor can cover them.
+function settle(s) {
+  while (s.debts.length) {
+    const d = s.debts[0], p = pl(s, d.from);
+    if (p.cash < d.amt) return;
+    p.cash -= d.amt;
+    if (d.to) pl(s, d.to).cash += d.amt;
+    else if (d.pot && s.settings.pot) s.pot += d.amt;
+    s.fx.push({ t: 'pay', from: d.from, to: d.to, amt: d.amt });
+    s.debts.shift();
+  }
+}
+function owe(s, from, to, amt, pot = false) {
+  if (amt <= 0) return;
+  s.debts.push({ from, to, amt, pot });
+  settle(s);
+}
+function gain(s, p, amt) {
+  p.cash += amt;
+  s.fx.push({ t: 'pay', from: null, to: p.id, amt });
+  settle(s);
+}
+
+function toGravel(s, p) {
+  s.fx.push({ t: 'fly', p: p.id, to: GRAVEL });
+  p.pos = GRAVEL; p.gravel = 3; s.again = false; s.step = 'end';
+  say(s, 'bad', 'is stuck in the gravel.', p.id);
+}
+
+function move(s, p, steps, dice) {
+  const from = p.pos, raw = from + steps;
+  p.pos = (raw + SIZE) % SIZE;
+  s.fx.push({ t: 'move', p: p.id, from, steps });
+  if (raw > SIZE) { say(s, 'good', `crosses the line and collects ${PASS_PAY}.`, p.id); gain(s, p, PASS_PAY); }
+  land(s, p, dice);
+}
+
+function land(s, p, dice) {
+  const t = TILES[p.pos], o = s.own[p.pos];
+  if (t.price) {
+    if (!o) { s.step = 'buy'; return; }
+    if (o.o === p.id) return;
+    if (o.m) { say(s, 'info', `visits ${t.name}. It's mortgaged, so no rent.`, p.id); return; }
+    const r = rentFor(s, p.pos, dice);
+    say(s, 'bad', `owes ${pl(s, o.o).name} ${r} for ${t.name}.`, p.id);
+    owe(s, p.id, o.o, r);
+  } else if (t.type === 'home') {
+    say(s, 'good', `stops right on the start line and collects ${LAND_PAY}.`, p.id);
+    gain(s, p, LAND_PAY);
+  } else if (t.type === 'stewards') {
+    say(s, 'bad', `is fined ${t.amount} by the stewards.`, p.id);
+    owe(s, p.id, null, t.amount, true);
+  } else if (t.type === 'podium') {
+    if (s.settings.pot && s.pot) {
+      const won = s.pot;
+      s.pot = 0;
+      say(s, 'good', `takes the podium prize of ${won}!`, p.id);
+      gain(s, p, won);
+    } else say(s, 'info', 'waves from the podium.', p.id);
+  } else if (t.type === 'spin') toGravel(s, p);
+  else if (t.type === 'radio') draw(s, p, dice);
+}
+
+function draw(s, p, dice) {
+  if (s.used.length >= CARDS.length) s.used = [];
+  const left = CARDS.map((_, i) => i).filter(i => !s.used.includes(i));
+  const i = left[rnd(left.length)], c = CARDS[i];
+  s.used.push(i);
+  s.fx.push({ t: 'card', p: p.id, text: c.text });
+  say(s, 'card', `hears on the radio: “${c.text}”`, p.id);
+  if (c.cash > 0) gain(s, p, c.cash);
+  else if (c.cash < 0) owe(s, p.id, null, -c.cash, true);
+  else if (c.each) {
+    for (const q of alive(s)) if (q !== p) c.each > 0 ? owe(s, q.id, p.id, c.each) : owe(s, p.id, q.id, -c.each);
+  } else if (c.to !== undefined) move(s, p, (c.to - p.pos + SIZE) % SIZE, dice);
+  else if (c.next) {
+    let n = 1;
+    while (TILES[(p.pos + n) % SIZE].type !== c.next) n++;
+    move(s, p, n, dice);
+  } else if (c.back) move(s, p, -c.back, dice);
+  else if (c.gravel) toGravel(s, p);
+  else if (c.tow) p.tows++;
+  else if (c.repair) {
+    const built = tilesOf(s, p.id).map(t => s.own[t].h);
+    owe(s, p.id, null, built.reduce((a, h) => a + (h === 5 ? c.repair[1] : h * c.repair[0]), 0), true);
+  }
+}
+
+const rest = s => { s.step = s.again ? 'roll' : 'end'; };
+
+function nextTurn(s) {
+  if (s.phase !== 'play') return;
+  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null;
+  do {
+    s.turn++;
+    if (s.turn >= s.players.length) {
+      s.turn = 0; s.round++;
+      if (s.settings.rounds && s.round > s.settings.rounds) { s.round--; finish(s); return; }
+      if (s.settings.weather) {
+        const t = WEATHER[weatherOf(s)];
+        say(s, 'weather', `${t.name}. ${t.note}`);
+        s.fx.push({ t: 'weather' });
+      }
+    }
+  } while (cur(s).out);
+}
+
+function finish(s) {
+  s.phase = 'over'; s.auction = null; s.trades = []; s.debts = [];
+  s.winner = alive(s).sort((a, b) => worth(s, b.id) - worth(s, a.id))[0].id;
+  s.fx.push({ t: 'win' });
+  say(s, 'good', 'is the champion!', s.winner);
+}
+
+function startAuction(s, i) {
+  s.auction = { tile: i, bid: 0, by: null, passed: [], n: 1 };
+  say(s, 'info', `${TILES[i].name} goes to auction.`);
+}
+export function endAuction(s) {
+  const a = s.auction;
+  if (!a) return;
+  s.auction = null;
+  if (a.by) {
+    const p = pl(s, a.by);
+    p.cash -= a.bid;
+    s.own[a.tile] = { o: p.id, h: 0, m: false };
+    s.fx.push({ t: 'buy', tile: a.tile });
+    say(s, 'good', `wins ${TILES[a.tile].name} for ${a.bid}.`, p.id);
+  } else say(s, 'info', `Nobody bids on ${TILES[a.tile].name}.`);
+  rest(s);
+}
+function checkAuction(s) {
+  const a = s.auction;
+  if (a && !alive(s).some(p => p.id !== a.by && !a.passed.includes(p.id) && p.cash >= a.bid + 10)) endAuction(s);
+}
+
+function bust(s, p) {
+  const was = cur(s) === p, to = s.debts.find(d => d.from === p.id)?.to;
+  const heir = to && !pl(s, to).out ? pl(s, to) : null;
+  p.out = true; p.gravel = 0;
+  for (const i of tilesOf(s, p.id)) {
+    const o = s.own[i];
+    if (!heir) { delete s.own[i]; continue; }
+    if (o.h) heir.cash += (o.h * GROUPS[TILES[i].g].build) / 2;
+    o.o = heir.id; o.h = 0;
+  }
+  if (heir) { heir.cash += p.cash; heir.tows += p.tows; }
+  p.cash = 0; p.tows = 0;
+  s.debts = s.debts.filter(d => d.from !== p.id && d.to !== p.id);
+  s.trades = s.trades.filter(t => t.from !== p.id && t.to !== p.id);
+  say(s, 'bad', heir ? `retires. ${heir.name} takes everything.` : 'retires. Everything they owned is for sale again.', p.id);
+  if (s.auction?.by === p.id) Object.assign(s.auction, { by: null, bid: 0, passed: [], n: s.auction.n + 1 });
+  if (alive(s).length === 1) { finish(s); return; }
+  settle(s);
+  checkAuction(s);
+  if (was) { s.auction = null; nextTurn(s); }
+}
+
+const groupBuilt = (s, i) => Boolean(TILES[i].g) && inGroup[TILES[i].g].some(j => s.own[j]?.h);
+
+function checkSide(s, p, side) {
+  if (!side || !isInt(side.cash) || !isInt(side.tows) || !Array.isArray(side.tiles) || new Set(side.tiles).size !== side.tiles.length) return 'That trade is not valid.';
+  if (side.cash > p.cash) return `${p.name} doesn't have that much cash.`;
+  if (side.tows > p.tows) return `${p.name} doesn't have that tow pass.`;
+  for (const i of side.tiles) {
+    if (!isInt(i) || ownerOf(s, i) !== p.id) return `${p.name} no longer owns everything in that trade.`;
+    if (groupBuilt(s, i)) return 'Sell the grandstands in a set before trading it.';
+  }
+  return null;
+}
+const cleanSide = x => ({ cash: x.cash, tows: x.tows, tiles: [...x.tiles] });
+
+// Reasons a property action is unavailable, or null. Shared with the interface.
+export function cantBuild(s, id, i) {
+  const t = TILES[i], o = s.own[i];
+  if (!t?.g || !o || o.o !== id) return 'Not yours to build on.';
+  if (cur(s).id !== id) return 'You can build on your turn.';
+  if (s.auction || s.debts.length) return 'Finish the current business first.';
+  if (!hasSet(s, id, t.g)) return `Own all of ${GROUPS[t.g].name} to build.`;
+  if (inGroup[t.g].some(j => s.own[j].m)) return 'Redeem the whole set first.';
+  if (o.h >= 5) return 'Fully built.';
+  if (inGroup[t.g].some(j => s.own[j].h < o.h)) return 'Build evenly across the set.';
+  if (pl(s, id).cash < GROUPS[t.g].build) return 'Not enough cash.';
+  return null;
+}
+export function cantSell(s, id, i) {
+  const t = TILES[i], o = s.own[i];
+  if (!o || o.o !== id || !o.h) return 'Nothing to sell here.';
+  if (inGroup[t.g].some(j => s.own[j].h > o.h)) return 'Sell evenly across the set.';
+  return null;
+}
+export function cantMortgage(s, id, i) {
+  const o = s.own[i];
+  if (!o || o.o !== id) return 'Not yours.';
+  if (o.m) return 'Already mortgaged.';
+  if (groupBuilt(s, i)) return 'Sell the grandstands in this set first.';
+  return null;
+}
+
+function blocked(s, p, step) {
+  if (cur(s) !== p) return "It's not your turn.";
+  if (s.debts.length) return 'A debt has to be settled first.';
+  if (s.auction) return 'Wait for the auction to finish.';
+  if (s.step !== step) return "You can't do that right now.";
+  return null;
+}
+
+const MOVES = {
+  color(s, p, a) {
+    if (s.phase !== 'lobby') return 'The game has started.';
+    if (!isInt(a.c) || a.c >= COLORS.length || s.players.some(q => q !== p && q.color === a.c)) return 'That helmet is taken.';
+    p.color = a.c;
+  },
+  settings(s, p, a) {
+    if (p.id !== s.hostId || s.phase !== 'lobby') return 'Only the host can change the rules.';
+    if (!Object.hasOwn(ALLOWED, a.k) || !ALLOWED[a.k].includes(a.v)) return 'Unknown setting.';
+    s.settings[a.k] = a.v;
+  },
+  addBot(s, p) {
+    if (p.id !== s.hostId) return 'Only the host can add bots.';
+    const names = ['Chicane', 'Turbo', 'Apex', 'Slick', 'Hairpin', 'Throttle', 'Diffuser'].filter(n => !s.players.some(q => q.name === n));
+    if (!addPlayer(s, { name: names[rnd(names.length)], bot: true })) return 'The lobby is full.';
+  },
+  kick(s, p, a) {
+    const q = pl(s, a.id);
+    if (p.id !== s.hostId || !q || q === p) return 'Only the host can remove players.';
+    if (s.phase === 'lobby') s.players = s.players.filter(x => x !== q);
+    else if (s.phase === 'play' && !q.out) { s.debts = s.debts.filter(d => d.from !== q.id); bust(s, q); }
+  },
+  start(s, p) {
+    if (p.id !== s.hostId) return 'Only the host can start.';
+    if (s.phase !== 'lobby') return 'Already started.';
+    if (s.players.length < 2) return 'You need at least 2 players.';
+    for (let i = s.players.length - 1; i > 0; i--) { const j = rnd(i + 1); [s.players[i], s.players[j]] = [s.players[j], s.players[i]]; }
+    for (const q of s.players) Object.assign(q, { cash: s.settings.cash, pos: 0, gravel: 0, tows: 0, out: false });
+    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [] });
+    say(s, 'info', 'The lights go out and the race is on.');
+    if (s.settings.weather) say(s, 'weather', `${WEATHER[0].name}. ${WEATHER[0].note}`);
+    s.fx.push({ t: 'start' });
+  },
+  rematch(s, p) {
+    if (p.id !== s.hostId || s.phase !== 'over') return 'Only the host can do that.';
+    s.phase = 'lobby'; s.own = {}; s.players = s.players.filter(q => !q.away);
+  },
+  roll(s, p) {
+    const e = blocked(s, p, 'roll'); if (e) return e;
+    const d = [1 + rnd(6), 1 + rnd(6)], sum = d[0] + d[1], dbl = d[0] === d[1];
+    s.dice = d; s.again = false;
+    s.fx.push({ t: 'roll', p: p.id, d });
+    say(s, 'roll', `rolls ${d[0]} and ${d[1]}.`, p.id);
+    if (p.gravel) {
+      if (dbl) { p.gravel = 0; say(s, 'good', 'finds some grip and drives out of the gravel.', p.id); }
+      else if (--p.gravel === 0) { say(s, 'bad', `pays the marshals ${GRAVEL_FEE} for a push out of the gravel.`, p.id); owe(s, p.id, null, GRAVEL_FEE, true); }
+      else { s.step = 'end'; return; }
+    } else if (dbl) {
+      if (++s.doubles === 3) { say(s, 'bad', 'rolls a third double and brakes too late!', p.id); toGravel(s, p); return; }
+      s.again = true;
+    }
+    rest(s);
+    move(s, p, sum, sum);
+  },
+  marshals(s, p) {
+    const e = blocked(s, p, 'roll'); if (e) return e;
+    if (!p.gravel) return "You're not in the gravel.";
+    if (p.cash < GRAVEL_FEE) return 'Not enough cash.';
+    p.gravel = 0;
+    say(s, 'info', `pays the marshals ${GRAVEL_FEE} for a push.`, p.id);
+    owe(s, p.id, null, GRAVEL_FEE, true);
+  },
+  tow(s, p) {
+    const e = blocked(s, p, 'roll'); if (e) return e;
+    if (!p.gravel || !p.tows) return 'You have no tow pass to use.';
+    p.gravel = 0; p.tows--;
+    say(s, 'good', 'uses a tow pass and rejoins the track.', p.id);
+  },
+  buy(s, p) {
+    const e = blocked(s, p, 'buy'); if (e) return e;
+    const t = TILES[p.pos];
+    if (p.cash < t.price) return 'Not enough cash. You can mortgage or trade to raise some.';
+    p.cash -= t.price;
+    s.own[p.pos] = { o: p.id, h: 0, m: false };
+    s.fx.push({ t: 'buy', tile: p.pos });
+    say(s, 'good', `buys ${t.name} for ${t.price}.`, p.id);
+    rest(s);
+  },
+  skip(s, p) {
+    const e = blocked(s, p, 'buy'); if (e) return e;
+    if (s.settings.auctions) { startAuction(s, p.pos); checkAuction(s); }
+    else { say(s, 'info', `leaves ${TILES[p.pos].name}.`, p.id); rest(s); }
+  },
+  bid(s, p, a) {
+    const x = s.auction;
+    if (!x) return 'The auction is over.';
+    if (x.by === p.id) return "You're already the top bidder.";
+    if (x.passed.includes(p.id)) return 'You already passed.';
+    if (!isInt(a.amt) || a.amt < x.bid + 10) return 'Bid at least 10 more.';
+    if (a.amt > p.cash) return 'Not enough cash.';
+    x.bid = a.amt; x.by = p.id; x.n++;
+    checkAuction(s);
+  },
+  pass(s, p) {
+    const x = s.auction;
+    if (!x) return 'The auction is over.';
+    if (x.by === p.id) return "You're the top bidder.";
+    if (!x.passed.includes(p.id)) x.passed.push(p.id);
+    checkAuction(s);
+  },
+  build(s, p, a) {
+    const e = cantBuild(s, p.id, a.i); if (e) return e;
+    p.cash -= GROUPS[TILES[a.i].g].build;
+    s.own[a.i].h++;
+    s.fx.push({ t: 'build', tile: a.i });
+    say(s, 'info', `builds ${s.own[a.i].h === 5 ? 'a pit complex' : 'a grandstand'} at ${TILES[a.i].name}.`, p.id);
+  },
+  sell(s, p, a) {
+    const e = cantSell(s, p.id, a.i); if (e) return e;
+    s.own[a.i].h--;
+    say(s, 'info', `sells a building at ${TILES[a.i].name}.`, p.id);
+    gain(s, p, GROUPS[TILES[a.i].g].build / 2);
+  },
+  mortgage(s, p, a) {
+    const e = cantMortgage(s, p.id, a.i); if (e) return e;
+    s.own[a.i].m = true;
+    say(s, 'info', `mortgages ${TILES[a.i].name}.`, p.id);
+    gain(s, p, mortgageValue(a.i));
+  },
+  redeem(s, p, a) {
+    const o = s.own[a.i];
+    if (!o || o.o !== p.id || !o.m) return 'Nothing to redeem.';
+    if (s.auction || s.debts.some(d => d.from === p.id)) return 'Finish the current business first.';
+    if (p.cash < redeemCost(a.i)) return 'Not enough cash.';
+    p.cash -= redeemCost(a.i);
+    o.m = false;
+    say(s, 'info', `redeems ${TILES[a.i].name}.`, p.id);
+  },
+  end(s, p) {
+    const e = blocked(s, p, 'end'); if (e) return e;
+    nextTurn(s);
+  },
+  offer(s, p, a) {
+    const q = pl(s, a.to);
+    if (!q || q === p || q.out) return 'Pick someone to trade with.';
+    const e = checkSide(s, p, a.give) || checkSide(s, q, a.get); if (e) return e;
+    const empty = x => !x.cash && !x.tows && !x.tiles.length;
+    if (empty(a.give) && empty(a.get)) return 'Add something to the trade first.';
+    if (s.trades.filter(t => t.from === p.id).length >= 4) return 'You have too many open offers.';
+    s.trades.push({ id: s.nextId++, from: p.id, to: q.id, give: cleanSide(a.give), get: cleanSide(a.get) });
+    s.fx.push({ t: 'offer', to: q.id });
+    say(s, 'info', `offers ${q.name} a trade.`, p.id);
+  },
+  answer(s, p, a) {
+    const t = s.trades.find(x => x.id === a.id);
+    if (!t || (t.to !== p.id && t.from !== p.id)) return 'That offer is gone.';
+    const q = pl(s, t.from);
+    if (!a.yes) {
+      s.trades = s.trades.filter(x => x !== t);
+      if (t.to === p.id) say(s, 'info', `turns down ${q.name}'s trade.`, p.id);
+      return;
+    }
+    if (t.to !== p.id) return 'Only they can accept.';
+    if (s.auction) return 'Wait for the auction to finish.';
+    const e = checkSide(s, q, t.give) || checkSide(s, p, t.get); if (e) return e;
+    q.cash += t.get.cash - t.give.cash; p.cash += t.give.cash - t.get.cash;
+    q.tows += t.get.tows - t.give.tows; p.tows += t.give.tows - t.get.tows;
+    for (const i of t.give.tiles) s.own[i].o = p.id;
+    for (const i of t.get.tiles) s.own[i].o = q.id;
+    // Withdraw offers that this swap made impossible.
+    s.trades = s.trades.filter(x => x !== t && x.give.tiles.every(i => ownerOf(s, i) === x.from) && x.get.tiles.every(i => ownerOf(s, i) === x.to));
+    say(s, 'good', `and ${q.name} shake on a trade.`, p.id);
+    s.fx.push({ t: 'deal' });
+    settle(s);
+  },
+  bust(s, p) {
+    if (s.auction) return 'Wait for the auction to finish.';
+    bust(s, p);
+  },
+};
+
+const ANYTIME = ['color', 'settings', 'addBot', 'kick', 'start', 'rematch'];
+
+// Applies one move. Returns an error message, or null if it went through.
+export function act(s, id, a) {
+  const p = pl(s, id);
+  if (!p || !a || !Object.hasOwn(MOVES, a.t)) return 'Unknown move.';
+  if (!ANYTIME.includes(a.t) && (s.phase !== 'play' || p.out)) return "You can't do that right now.";
+  if ('i' in a && !isInt(a.i)) return 'Unknown space.';
+  s.fx = [];
+  return MOVES[a.t](s, p, a) || null;
+}
