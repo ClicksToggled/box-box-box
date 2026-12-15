@@ -1,7 +1,7 @@
 // Connects everyone who opens the same link, browser to browser.
 // One browser hosts: it runs the rules and sends the state to the others.
 // If the host disappears, the next player takes over with the last state they saw.
-import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin } from './engine.js';
+import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, rouletteTimeUp } from './engine.js';
 import { autoMove } from './bot.js';
 import { PACE } from './board.js';
 
@@ -9,6 +9,8 @@ const CDN = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'ht
 const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
 
 export const BID_TIME = 9000;
+// A minute to place a roulette bet; the spin's animation and result take about seven and a half seconds.
+export const BET_TIME = 60000, SPIN_TIME = 8500;
 
 // Seats are public; the key that claims one is not. Only its hash is shared.
 export function hash(str) {
@@ -239,7 +241,7 @@ export class Room {
     if (s.phase !== 'play' || !total) { s.clock = null; this.turnKey = null; return; }
     const key = `${s.round}:${s.turn}:${s.doubles}`;
     if (key !== this.turnKey) { this.turnKey = key; this.deadline = now + total; this.paused = 0; }
-    if (s.auction || s.watching) this.paused ||= now;
+    if (s.auction || s.watching || s.roulette) this.paused ||= now;
     else if (this.paused) { this.deadline += now - this.paused; this.paused = 0; }
     const left = Math.max(0, this.deadline - (this.paused || now));
     s.clock = { left, total };
@@ -264,6 +266,14 @@ export class Room {
       this.lot = lot;
       clearTimeout(this.gavel);
       if (lot) this.gavel = setTimeout(() => { s.fx = []; endAuction(s); this.publish(); }, BID_TIME);
+    }
+    // The roulette: a minute to bet, then the host settles the spin once every screen has shown it.
+    const wheel = s.roulette ? `${s.roulette.k}:${s.roulette.step}` : null;
+    if (wheel !== this.wheel) {
+      this.wheel = wheel;
+      clearTimeout(this.croupier);
+      if (s.roulette?.step === 'bet') this.croupier = setTimeout(() => { rouletteTimeUp(s); this.publish(); }, BET_TIME);
+      else if (s.roulette) this.croupier = setTimeout(() => { if (s.roulette?.step === 'spin') this.handle(s.roulette.by, { t: 'rlEnd' }); }, SPIN_TIME);
     }
     const next = autoMove(s, p => this.drivesItself(p), { ...this.memo });
     if (!next) return;
@@ -303,7 +313,7 @@ export class Room {
   close() {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.beat); clearTimeout(this.auto); clearTimeout(this.gavel); clearTimeout(this.bell);
+    clearInterval(this.beat); clearTimeout(this.auto); clearTimeout(this.gavel); clearTimeout(this.bell); clearTimeout(this.croupier);
     for (const c of this.conns.keys()) if (c.open) c.send('{"t":"bye"}');
     this.peer?.destroy();
   }

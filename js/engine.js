@@ -1,11 +1,14 @@
 // Pure game rules. The state is plain JSON; only the hosting browser runs act().
 import { TILES, SIZE, GRAVEL, TYRE_RENT, GROUPS, inGroup, DEPOTS, LABS, CARDS, COLORS, MAX_PLAYERS, WEATHER } from './board.js';
+import { BETS, ORDER, payout, wins } from './roulette.js';
 
-export const DEFAULTS = { cash: 1500, auctions: true, weather: true, pot: true, rounds: 0, timer: 75 };
-const ALLOWED = { cash: [1000, 1500, 2000, 2500], auctions: [true, false], weather: [true, false], pot: [true, false], rounds: [0, 15, 25, 40], timer: [0, 45, 75, 120] };
+export const DEFAULTS = { cash: 1500, auctions: true, weather: true, pot: true, roulette: true, rounds: 0, timer: 75 };
+const ALLOWED = { cash: [1000, 1500, 2000, 2500], auctions: [true, false], weather: [true, false], pot: [true, false], roulette: [true, false], rounds: [0, 15, 25, 40], timer: [0, 45, 75, 120] };
 export const GRAVEL_FEE = 50;
 export const PASS_PAY = 200;
 export const LAND_PAY = 300;
+// A winning roulette spin pays the debt off and leaves the player this much, whatever the bet.
+export const RL_PRIZE = 200;
 
 const rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const isInt = n => Number.isSafeInteger(n) && n >= 0;
@@ -66,6 +69,48 @@ export function worth(s, id) {
     const o = s.own[i];
     return sum + (o.m ? TILES[i].price / 2 : TILES[i].price) + (o.h ? o.h * GROUPS[TILES[i].g].build : 0);
   }, p.cash);
+}
+
+// ---------- Last-chance roulette ----------
+// A player who can't pay even after selling and mortgaging everything may bet places on one spin, once a game.
+// The stake times the bet's multiple has to cover what they're short, so a long shot needs fewer places.
+// Win: the bank pays the debt off, leaves them RL_PRIZE and takes the staked places back on sale.
+// Miss: the same as giving up, so the creditor never gets less than they would have.
+export const owedBy = (s, id) => s.debts.reduce((sum, d) => sum + (d.from === id ? d.amt : 0), 0);
+// What a place is worth on the table: its price, half if mortgaged, plus its grandstands at cost.
+export function stakeValue(s, i) {
+  const t = TILES[i], o = s.own[i];
+  return (o.m ? t.price / 2 : t.price) + (o.h ? o.h * GROUPS[t.g].build : 0);
+}
+// All the cash a player could still raise: sell every grandstand at half and mortgage every place.
+export function raisable(s, id) {
+  return tilesOf(s, id).reduce((sum, i) => {
+    const o = s.own[i];
+    return sum + (o.h ? (o.h * GROUPS[TILES[i].g].build) / 2 : 0) + (o.m ? 0 : mortgageValue(i));
+  }, pl(s, id).cash);
+}
+// Why this player can't open the roulette table now, or null if they can.
+export function cantGamble(s, id) {
+  const p = pl(s, id);
+  if (!s.settings.roulette) return 'Roulette is off in this game.';
+  if (s.phase !== 'play' || !p || p.out) return "You can't do that right now.";
+  if (s.debts[0]?.from !== id) return "The roulette is only for a debt you can't pay.";
+  if (s.auction) return 'Wait for the auction to finish.';
+  if (p.spun) return "You've had your one spin this game.";
+  const owed = owedBy(s, id);
+  if (raisable(s, id) >= owed) return 'You can still raise it by selling or mortgaging.';
+  const all = tilesOf(s, id).reduce((sum, i) => sum + stakeValue(s, i), 0);
+  if (!all || payout('n0', all) < owed - p.cash) return "Your places aren't worth enough to cover it, even on one number.";
+  return null;
+}
+// The bet window ran out: that counts as giving up.
+export function rouletteTimeUp(s) {
+  const r = s.roulette;
+  if (!r || r.step !== 'bet') return;
+  s.fx = [];
+  s.roulette = null;
+  say(s, 'bad', 'runs out of time at the roulette table.', r.by);
+  bust(s, pl(s, r.by));
 }
 
 // Debts are paid in order as soon as the debtor can cover them.
@@ -210,6 +255,7 @@ function bust(s, p) {
   const was = cur(s) === p, to = s.debts.find(d => d.from === p.id)?.to;
   const heir = to && !pl(s, to).out ? pl(s, to) : null;
   p.out = true; p.gravel = 0;
+  if (s.roulette?.by === p.id) s.roulette = null;
   for (const i of tilesOf(s, p.id)) {
     const o = s.own[i];
     if (!heir) { delete s.own[i]; continue; }
@@ -228,6 +274,7 @@ function bust(s, p) {
   if (was) { s.auction = null; nextTurn(s); }
 }
 
+const tradeTidy = s => { s.trades = s.trades.filter(x => x.give.tiles.every(i => ownerOf(s, i) === x.from) && x.get.tiles.every(i => ownerOf(s, i) === x.to)); };
 const groupBuilt = (s, i) => Boolean(TILES[i].g) && inGroup[TILES[i].g].some(j => s.own[j]?.h);
 
 function checkSide(s, p, side) {
@@ -304,8 +351,8 @@ const MOVES = {
     if (s.phase !== 'lobby') return 'Already started.';
     if (s.players.length < 2) return 'You need at least 2 players.';
     for (let i = s.players.length - 1; i > 0; i--) { const j = rnd(i + 1); [s.players[i], s.players[j]] = [s.players[j], s.players[i]]; }
-    for (const q of s.players) Object.assign(q, { cash: s.settings.cash, pos: 0, gravel: 0, tows: 0, out: false });
-    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [] });
+    for (const q of s.players) Object.assign(q, { cash: s.settings.cash, pos: 0, gravel: 0, tows: 0, out: false, spun: false });
+    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [] });
     say(s, 'info', 'The lights go out and the race is on.');
     if (s.settings.weather) say(s, 'weather', `${WEATHER[0].name}. ${WEATHER[0].note}`);
     s.fx.push({ t: 'start' });
@@ -463,6 +510,47 @@ const MOVES = {
     if (s.auction) return 'Wait for the auction to finish.';
     bust(s, p);
   },
+  // The debtor sits down at the wheel. Everyone sees the table; the game waits.
+  rlOpen(s, p) {
+    if (s.roulette) return 'The wheel is already in use.';
+    const e = cantGamble(s, p.id); if (e) return e;
+    s.roulette = { k: s.nextId++, by: p.id, step: 'bet', bet: null, stake: [], n: null };
+    say(s, 'bad', 'sits down at the roulette table for one last spin.', p.id);
+    s.fx.push({ t: 'roulette' });
+  },
+  rlLeave(s, p) {
+    const r = s.roulette;
+    if (!r || r.by !== p.id || r.step !== 'bet') return 'The wheel is already spinning.';
+    s.roulette = null;
+    say(s, 'info', 'leaves the roulette table to raise the cash another way.', p.id);
+  },
+  rlSpin(s, p, a) {
+    const r = s.roulette;
+    if (!r || r.by !== p.id || r.step !== 'bet') return 'The wheel is not yours to spin.';
+    if (typeof a.bet !== 'string' || !Object.hasOwn(BETS, a.bet)) return 'Pick a bet first.';
+    const st = a.stake;
+    if (!Array.isArray(st) || !st.length || st.length > SIZE || new Set(st).size !== st.length || !st.every(i => isInt(i) && ownerOf(s, i) === p.id)) return 'Put your own places on the table.';
+    const value = st.reduce((sum, i) => sum + stakeValue(s, i), 0);
+    if (payout(a.bet, value) < owedBy(s, p.id) - p.cash) return "That stake doesn't cover your debt on this bet.";
+    Object.assign(r, { step: 'spin', bet: a.bet, stake: [...st], n: ORDER[rnd(ORDER.length)] });
+    p.spun = true;
+    s.fx.push({ t: 'spin' });
+  },
+  // Sent by the host once the ball has had time to stop on every screen.
+  rlEnd(s) {
+    const r = s.roulette;
+    if (!r || r.step !== 'spin') return 'There is no spin to settle.';
+    const p = pl(s, r.by);
+    s.roulette = null;
+    (s.spins ||= []).push(r.n);
+    if (s.spins.length > 10) s.spins.shift();
+    if (!wins(r.bet, r.n)) { say(s, 'bad', `bets on ${BETS[r.bet].name} and the ball lands on ${r.n}.`, p.id); bust(s, p); return; }
+    const prize = owedBy(s, p.id) - p.cash + RL_PRIZE;
+    for (const i of r.stake) delete s.own[i];
+    tradeTidy(s);
+    say(s, 'good', `bets on ${BETS[r.bet].name}, the ball lands on ${r.n} and the bank pays ${prize}. The ${r.stake.length === 1 ? 'place goes' : `${r.stake.length} places go`} back on sale.`, p.id);
+    gain(s, p, prize);
+  },
   cheat(s, p, a) {
     if (!isAdmin(s, p.id)) return 'Unknown move.';
     const f = CHEATS[a.c];
@@ -475,7 +563,6 @@ const MOVES = {
 
 // Cheats are quiet: money moves with no line in the log, and a stolen place just changes colour.
 const AMT = n => Number.isSafeInteger(n) && n > 0 && n <= 100000;
-const tradeTidy = s => { s.trades = s.trades.filter(x => x.give.tiles.every(i => ownerOf(s, i) === x.from) && x.get.tiles.every(i => ownerOf(s, i) === x.to)); };
 const CHEATS = {
   perk(s, p, a) {
     if (!['disc', 'ghost', 'toll'].includes(a.k)) return 'Unknown cheat.';
@@ -572,6 +659,8 @@ const CHEATS = {
 };
 
 const ANYTIME = ['color', 'settings', 'addBot', 'kick', 'start', 'rematch'];
+// While the roulette is open the rest of the game waits.
+const AT_THE_WHEEL = [...ANYTIME, 'rlLeave', 'rlSpin', 'rlEnd'];
 
 // Applies one move. Returns an error message, or null if it went through.
 export function act(s, id, a) {
@@ -579,6 +668,7 @@ export function act(s, id, a) {
   if (!p || !a || !Object.hasOwn(MOVES, a.t)) return 'Unknown move.';
   if (!ANYTIME.includes(a.t) && (s.phase !== 'play' || p.out)) return "You can't do that right now.";
   if ('i' in a && !isInt(a.i)) return 'Unknown space.';
+  if (s.roulette && !AT_THE_WHEEL.includes(a.t)) return 'Wait for the roulette spin.';
   s.fx = [];
   return MOVES[a.t](s, p, a) || null;
 }

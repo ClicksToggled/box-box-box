@@ -1,7 +1,8 @@
 import { TILES, GROUPS, SIZE, WEATHER, COLORS, HELMETS, MAX_PLAYERS, TYRE_RENT, PACE, inGroup } from './board.js';
-import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
+import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, cantGamble, owedBy, stakeValue, RL_PRIZE, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
 import { TRACKS } from './tracks.js';
-import { Room, hash, BID_TIME } from './room.js';
+import { Room, hash, BID_TIME, BET_TIME } from './room.js';
+import { roulette as openWheel } from './roulette-ui.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
 import { runPrank, raceControl } from './prank.js';
@@ -70,7 +71,7 @@ function join({ solo = false, resume = null } = {}) {
       },
       me(id) { me = id; },
       status(k) { status = k; if (!view) renderWaiting(); else renderStatus(); },
-      error: toast,
+      error(e) { toast(e); if (wheel?.pending) { wheel.pending.reject(); wheel.pending = null; } },
       // A prank for you, or (in race control) news that your target closed one.
       prank(p, from) {
         if (p?.k === 'done') rc?.report(p, from);
@@ -349,6 +350,7 @@ const RULES = [
   ['auctions', 'Auction unsold places', [[true, 'On'], [false, 'Off']]],
   ['weather', 'Weather changes rents', [[true, 'On'], [false, 'Off']]],
   ['pot', 'Podium prize pot', [[true, 'On'], [false, 'Off']]],
+  ['roulette', 'Last-chance roulette', [[true, 'On'], [false, 'Off']]],
 ];
 
 const rulesList = (s, host) => `<dl class="rules">${RULES.map(([k, label, opts]) => `<div><dt><label for="r-${k}">${label}</label></dt><dd>${host
@@ -529,6 +531,46 @@ function render() {
   const log = $('#log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   renderPanel(); renderSeats(); renderOffers(); renderPlaces(); renderLog(atEnd); renderFeed(); renderStatus(); renderClock();
   if (openTile !== null && dialog.open) showTile(openTile);
+  syncWheel(s);
+}
+
+// ---------- Last-chance roulette ----------
+// The host's state says who sits at the wheel. Their screen takes the bet; everyone else watches the same table
+// and sees the bet when the wheel starts. A spin already under way plays to the end on every screen.
+let wheel = null;
+const CHIP_INK = { tyres: '#4B4F58', lab: '#7B6A52' };
+function syncWheel(s) {
+  const r = s.phase === 'play' ? s.roulette : null;
+  if (wheel && r?.k !== wheel.k) {
+    if (!wheel.spun) wheel.ui.close();
+    wheel.pending?.reject();
+    wheel = null;
+  }
+  if (!r) return;
+  if (!wheel) {
+    const p = pl(s, r.by), debt = s.debts.find(d => d.from === r.by);
+    const places = tilesOf(s, r.by).sort((a, b) => a - b).map(i => {
+      const t = TILES[i], o = s.own[i];
+      return { i, name: t.name, color: t.g ? GROUPS[t.g].color : CHIP_INK[t.type], value: stakeValue(s, i),
+        note: o.m ? 'Mortgaged, half value' : o.h ? (o.h === 5 ? 'Pit complex' : `${o.h} grandstand${o.h > 1 ? 's' : ''}`) : '' };
+    });
+    dialog.close();
+    const k = r.k;
+    const ui = openWheel({
+      debt: { to: !debt?.to ? 'the stewards' : debt.to === me ? 'you' : pl(s, debt.to).name, amt: owedBy(s, r.by), why: '' },
+      cash: p.cash, places, prize: RL_PRIZE, history: s.spins ?? [], until: r.step === 'bet' ? Date.now() + BET_TIME : null,
+      watchers: alive(s).filter(q => q.id !== r.by).map(q => ({ name: q.name, color: COLORS[q.color], owed: q.id === debt?.to })),
+      view: r.by === me ? null : { name: p.name, bet: null, stake: [] },
+      decide: (bet, stake) => new Promise((resolve, reject) => { if (wheel?.k === k) wheel.pending = { resolve, reject }; send({ t: 'rlSpin', bet, stake }); }),
+      onLeave: () => send({ t: 'rlLeave' }),
+    });
+    wheel = { k, ui, spun: false, pending: null };
+  }
+  if (r.step === 'spin' && !wheel.spun) {
+    wheel.spun = true;
+    if (wheel.pending) { wheel.pending.resolve(r.n); wheel.pending = null; }
+    else { wheel.ui.show(r.bet, r.stake); wheel.ui.spin(r.n); }
+  }
 }
 
 function renderStatus() {
@@ -554,12 +596,19 @@ function renderPanel() {
     head = s.winner === me ? "You're the champion!" : `${esc(pl(s, s.winner).name)} is the champion`;
     body = `<ol class="ranks">${rank.map(q => `<li>${helmet(COLORS[q.color])}<span>${esc(q.name)}</span><b>${q.out ? 'Retired' : num(worth(s, q.id))}</b></li>`).join('')}</ol>`;
     acts = s.hostId === me ? btn('rematch', 'Back to lobby', true) : '<p>The host can open a new game.</p>';
+  } else if (s.roulette) {
+    const who = pl(s, s.roulette.by);
+    head = who.id === me ? "You're at the roulette table" : `${esc(who.name)} is at the roulette table`;
+    body = '<p>One spin decides whether they stay in the race.</p>';
   } else if (debt) {
     const to = debt.to ? (debt.to === me ? 'you' : esc(pl(s, debt.to).name)) : 'the stewards';
     if (debt.from === me) {
       head = `You owe ${to} ${num(debt.amt)}`;
-      body = `<p>You're ${num(debt.amt - p.cash)} short. Open your places to sell grandstands or mortgage, or offer a trade. It's paid as soon as you have enough.</p>`;
-      acts = btn('bust?', 'Give up');
+      const last = !cantGamble(s, me);
+      body = last
+        ? `<p>You're ${num(debt.amt - p.cash)} short, more than selling and mortgaging everything would raise. Trade for it, give up, or bet your places on one roulette spin.</p>`
+        : `<p>You're ${num(debt.amt - p.cash)} short. Open your places to sell grandstands or mortgage, or offer a trade. It's paid as soon as you have enough.</p>`;
+      acts = btn('bust?', 'Give up') + (last ? btn('rlOpen', 'Last-chance roulette', true) : '');
     } else { head = `${esc(pl(s, debt.from).name)} owes ${to} ${num(debt.amt)}`; body = '<p>They are raising the cash.</p>'; }
   } else if (a) {
     const key = `${s.round}:${s.turn}:${a.tile}:${a.n}`;
@@ -757,7 +806,8 @@ function showHelp() {
     <li><b>Build.</b> With a full set, add up to four grandstands and then a pit complex. Select any of your places to build, sell or mortgage.</li>
     <li><b>Watch the weather.</b> It changes every round. On a dry track, street circuits (Night, City and Park Streets) charge 50% more and tyre depots charge half. On a wet track, tyre depots charge double and street circuits half.</li>
     <li><b>Trade.</b> Use the arrows next to a player to swap places, cash or tow passes at any time.</li>
-    <li><b>Stay in the race.</b> If you can't pay a debt, you retire. The last one racing wins, or the richest when the rounds run out.</li></ul><p class="fine credit">Circuit maps by Tomislav Bacinger. Icons by Phosphor. Both MIT licensed. Team names, emblems and the radio sound belong to their owners. Made for private play; not linked to Formula 1 or any team.</p>`);
+    <li><b>Stay in the race.</b> If you can't pay a debt, you retire. The last one racing wins, or the richest when the rounds run out.</li>
+    <li><b>Last-chance roulette.</b> Once a game, if a debt is more than selling and mortgaging everything would raise, you can bet your places on one spin. Your stake times the bet's odds must cover what you're short. Land it and the bank pays the debt, leaves you ${RL_PRIZE} and takes the staked places back on sale. Miss and you're out, just as if you gave up.</li></ul><p class="fine credit">Circuit maps by Tomislav Bacinger. Icons by Phosphor. Both MIT licensed. Team names, emblems and the radio sound belong to their owners. Made for private play; not linked to Formula 1 or any team.</p>`);
 }
 
 function startTrade(to, give = { cash: 0, tows: 0, tiles: [] }, get = { cash: 0, tows: 0, tiles: [] }, replaces = null) {
