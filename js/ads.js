@@ -1,24 +1,18 @@
 // Sponsor ads: watch one to the end and the sponsor pays for your push out of the gravel.
 // To add your own, put the MP4 files in media/ads/ and list them here. One is picked at random.
-export const ADS = [
-  'media/ads/pitlane-jackpot.mp4',
-];
+import { framed, closeLayer } from './prank.js';
+
+export const ADS = [1, 2, 3, 4, 5, 6, 7].map(n => `media/ads/ad-${n}.mp4`);
 
 export function playAd(done) {
-  const el = document.createElement('div');
-  el.className = 'prank pk-video pk-adbreak';
-  el.innerHTML = `<video src="${ADS[Math.floor(Math.random() * ADS.length)]}" playsinline preload="auto"></video>
-    <p class="adbreak-tag">Ad · your push out of the gravel in <b>…</b></p>`;
-  el.popover = 'manual';
-  document.body.append(el);
-  try { el.showPopover(); } catch { el.classList.add('flat'); }
-  const v = el.querySelector('video'), left = el.querySelector('b');
+  const src = ADS[Math.floor(Math.random() * ADS.length)];
+  const el = framed('adbreak', 'Ad · your free push in <b class="pk-left">…</b>', `<video src="${src}" playsinline preload="auto"></video>`);
+  const v = el.querySelector('video'), left = el.querySelector('.pk-left');
   let over = false;
   const finish = ok => {
     if (over) return;
     over = true;
-    el.classList.add('out');
-    setTimeout(() => el.remove(), 260);
+    closeLayer('adbreak', el);
     done(ok);
   };
   v.ontimeupdate = () => { if (v.duration) left.textContent = `${Math.ceil(v.duration - v.currentTime)}s`; };

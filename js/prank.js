@@ -4,6 +4,7 @@
 import { wordmark } from './logo.js';
 
 const VIDEO = 'media/let-claude-cook.mp4';
+export const MEMES = [1, 2, 3, 4, 5, 6].map(n => `media/memes/meme-${n}.jpg`);
 const RADIO = 'audio/team-radio.mp3';
 const $ = (q, el = document) => el.querySelector(q);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -62,6 +63,13 @@ function layer(kind, html) {
   live.set(kind, el);
   return el;
 }
+// A card over the game, which stays visible behind it, blurred. Used by ads, memes and the video.
+export function framed(kind, head, body, foot = '') {
+  const el = layer(kind, `<div class="pk-frame" role="dialog" aria-label="${head.replace(/<[^>]+>/g, '')}"><header><i class="pk-live"></i><span>${head}</span></header><div class="pk-media">${body}</div>${foot}</div>`);
+  el.classList.add('pk-blur');
+  return el;
+}
+export function closeLayer(kind, el) { end(kind, el); }
 function end(kind, el) {
   if (live.get(kind) !== el) return;
   live.delete(kind);
@@ -145,8 +153,17 @@ function advert() {
   };
 }
 
+const thumb = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M2 21h4V9H2v12Zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3c0-.4-.2-.8-.4-1.1L13.2 1 6.6 7.6c-.4.3-.6.8-.6 1.4v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.8-1.2l3-7.1c.1-.2.2-.5.2-.7v-2Z"/></svg>`;
+function meme() {
+  const src = MEMES[Math.floor(Math.random() * MEMES.length)];
+  const el = framed('meme', 'Special delivery', `<img src="${src}" alt="A meme">`, `<footer><button type="button" class="pk-thumb">${thumb}<span>Thumbs up</span></button></footer>`);
+  const b = $('.pk-thumb', el);
+  b.onclick = () => end('meme', el);
+  setTimeout(() => b.focus({ preventScroll: true }), 50);
+}
+
 function video() {
-  const el = layer('video', `<video src="${VIDEO}" playsinline preload="auto"></video>`);
+  const el = framed('video', 'Now playing', `<video src="${VIDEO}" playsinline preload="auto"></video>`);
   const v = $('video', el);
   const done = () => end('video', el);
   v.onended = () => setTimeout(done, 250);
@@ -162,7 +179,8 @@ export const PRANKS = {
   buzzer: { group: 'Sounds', name: 'Wrong buzzer', note: 'Game show fail', run: buzzer },
   radio: { group: 'Sounds', name: 'Team radio', note: 'The box box clip', run: () => clip(RADIO) },
   cook: { group: 'Sounds', name: 'Let him cook', note: 'Just the audio', run: () => clip(VIDEO) },
-  video: { group: 'Screens', name: 'Let him cook video', note: 'Full screen with sound', run: video },
+  meme: { group: 'Screens', name: 'Random meme', note: 'Until they give it a thumbs up', run: meme },
+  video: { group: 'Screens', name: 'Let him cook video', note: 'Pops up with sound', run: video },
   loading: { group: 'Screens', name: 'Fake update', note: 'Stuck at 99% for a while', run: loading },
   offline: { group: 'Screens', name: 'No connection', note: '12 seconds offline', run: offline },
   crash: { group: 'Screens', name: 'Fake crash', note: 'Until they press restart', run: crash },
