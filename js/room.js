@@ -1,7 +1,7 @@
 // Connects everyone who opens the same link, browser to browser.
 // One browser hosts: it runs the rules and sends the state to the others.
 // If the host disappears, the next player takes over with the last state they saw.
-import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, rouletteTimeUp, voteTimeUp } from './engine.js';
+import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, isAdmin, rouletteTimeUp, voteTimeUp } from './engine.js';
 import { autoMove } from './bot.js';
 import { PACE } from './board.js';
 
@@ -106,6 +106,8 @@ export class Room {
           if (m.t === 'state') { this.state = m.s; if (this.me !== m.you) { this.me = m.you; this.on.me(m.you); } this.on.state(m.s); }
           if (m.t === 'err') this.on.error(m.m);
           if (m.t === 'prank') this.on.prank?.(m.p ?? m.k, m.from);
+          if (m.t === 'seen') this.on.seen?.(m);
+          if (m.t === 'dm') this.on.dm?.(m);
           if (m.t === 'bye') this.lostHost();
         });
         c.on('close', () => { if (!settled) fail(); else if (this.hostConn === c) this.lostHost(); });
@@ -192,6 +194,7 @@ export class Room {
         this.publish();
       } else if (info && m.t === 'act') this.handle(info.id, m.a, c);
       else if (info && m.t === 'prank') this.relay(info.id, m.to, m.p ?? m.k);
+      else if (info && m.t === 'dm') this.deliver(info.id, m.to, m.m);
     });
     c.on('close', () => this.drop(c));
   }
@@ -308,6 +311,31 @@ export class Room {
     if (from !== this.me && (to === 'all' || to === this.me)) this.on.prank?.(p, from);
     const m = JSON.stringify({ t: 'prank', p, from });
     for (const [c, info] of this.conns) if (c.open && info.id !== from && (to === 'all' || info.id === to)) c.send(m);
+    if (kind !== 'done') this.tell({ t: 'seen', from, to, k: kind });
+  }
+
+  // Race control activity goes to the full admins (six spaces), never back to whoever did it.
+  tell(note) {
+    const s = this.state;
+    if (!s) return;
+    const m = JSON.stringify(note);
+    for (const [c, info] of this.conns) if (c.open && info.id !== note.from && isAdmin(s, info.id)) c.send(m);
+    if (this.me !== note.from && isAdmin(s, this.me)) this.on.seen?.(note);
+  }
+
+  // A direct message skips the shared game state: only the sender and the recipient are sent it.
+  deliver(from, to, text) {
+    const s = this.state, body = String(text ?? '').trim().slice(0, 200);
+    if (!s || !body || from === to || !pl(s, from) || !pl(s, to)) return;
+    const dm = { t: 'dm', from, to, m: body, at: Date.now() };
+    const m = JSON.stringify(dm);
+    for (const [c, info] of this.conns) if (c.open && (info.id === from || info.id === to)) c.send(m);
+    if (this.me === from || this.me === to) this.on.dm?.(dm);
+  }
+
+  dm(to, text) {
+    if (this.role === 'host') this.deliver(this.me, to, text);
+    else if (this.role === 'guest') this.hostConn.send(JSON.stringify({ t: 'dm', to, m: text }));
   }
 
   // ---- Shared ----

@@ -5,7 +5,7 @@ import { Room, hash, BID_TIME, BET_TIME, VOTE_TIME } from './room.js';
 import { roulette as openWheel } from './roulette-ui.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
-import { runPrank, raceControl } from './prank.js';
+import { runPrank, raceControl, PRANKS } from './prank.js';
 import { cheatPane } from './cheats.js';
 import { playAd } from './ads.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
@@ -29,7 +29,25 @@ let clock = null, feedTop = 0, shownDice = '';
 let room = null, view = null, me = null, status = '', screen = '';
 let queue = [], busy = false, bidAt = 0, bidKey = '', draft = null, openTile = null;
 // Six spaces after your name when you join opens race control, which only you can see.
-let admin = keep.get('box-admin', 'sessionStorage') === '1', rc = null;
+// Two levels of race control. Six spaces after your name: everything, cheats included. Typing ADMIN in a game:
+// just the pranks (sounds and screens), which give nobody an advantage.
+let admin = keep.get('box-admin', 'sessionStorage') === '1', lite = keep.get('box-lite', 'sessionStorage') === '1', rc = null;
+function openRaceControl() {
+  rc?.remove(); rc = null;
+  if (!admin && !lite) return;
+  rc = raceControl({
+    players: () => view?.players, me: () => me, toast,
+    send: (to, p) => (to === 'me' ? runPrank(p) : room?.prank(to, p)),
+    cheats: admin ? cheatPane({ state: () => room?.state ?? view, me: () => me, cheat: a => room?.send({ t: 'cheat', ...a }) }) : null,
+  });
+  rc.update();
+}
+function unlockLite() {
+  if (admin || lite || !room) return;
+  lite = true; keep.set('box-lite', '1', 'sessionStorage');
+  openRaceControl();
+  toast('Race control unlocked: sounds and screens');
+}
 let pick = { name: keep.get('box-name') || '', color: Number(keep.get('box-color') ?? 1) };
 const store = {
   get: () => { try { return JSON.parse(keep.get('box', 'sessionStorage')); } catch { return null; } },
@@ -73,18 +91,17 @@ function join({ solo = false, resume = null } = {}) {
       status(k) { status = k; if (!view) renderWaiting(); else renderStatus(); },
       error(e) { toast(e); if (wheel?.pending) { wheel.pending.reject(); wheel.pending = null; } },
       // A prank for you, or (in race control) news that your target closed one.
+      // Full admins: someone else used race control.
+      seen(n) { seenToast(n); },
+      dm(m) { gotDm(m); },
       prank(p, from) {
         if (p?.k === 'done') rc?.report(p, from);
         else runPrank(p, how => { if (from) room?.prank(from, { k: 'done', id: p.id, how }); });
       },
     },
   });
-  rc?.remove(); rc = null;
-  if (admin) rc = raceControl({
-    players: () => view?.players, me: () => me, toast,
-    send: (to, p) => (to === 'me' ? runPrank(p) : room?.prank(to, p)),
-    cheats: cheatPane({ state: () => room?.state ?? view, me: () => me, cheat: a => room?.send({ t: 'cheat', ...a }) }),
-  });
+  dms = [];
+  openRaceControl();
   if (solo && !resume) { room.send({ t: 'addBot' }); room.send({ t: 'addBot' }); }
   if (!view) renderWaiting();
 }
@@ -93,7 +110,7 @@ function leave() {
   room?.close();
   room = null; view = null; screen = ''; queue = [];
   keep.drop('box', 'sessionStorage');
-  rc?.remove(); rc = null; admin = false; keep.drop('box-admin', 'sessionStorage');
+  rc?.remove(); rc = null; admin = false; keep.drop('box-admin', 'sessionStorage'); lite = false; keep.drop('box-lite', 'sessionStorage'); dms = [];
   dialog.close();
   renderHome();
 }
@@ -602,11 +619,13 @@ function syncVote(s) {
     ${mine && !voted ? '<div class="acts"><button type="button" class="no" data-vote="no">Keep racing</button><button type="button" class="yes" data-vote="yes">Gamble</button></div>' : `<p>${voted ? 'You voted. ' : ''}Waiting for the others.</p>`}`;
 }
 // Letters typed outside a text box, kept just long enough to spell the code.
-let typed = '';
+let typed = '', caps = '';
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, [contenteditable]')) return;
   if (e.key === ' ') return;
-  if (!/^[a-z]$/i.test(e.key)) { typed = ''; return; }
+  if (!/^[a-z]$/i.test(e.key)) { typed = ''; caps = ''; return; }
+  caps = (caps + e.key).slice(-5);
+  if (caps === 'ADMIN' && view?.phase && pl(view, me)) { caps = ''; unlockLite(); return; }
   typed = (typed + e.key.toLowerCase()).slice(-6);
   if (typed === 'gamble' && view?.phase === 'play' && pl(view, me) && !pl(view, me).out) { typed = ''; send({ t: 'gamble' }); }
 });
@@ -782,6 +801,67 @@ function renderPlaces() {
   paint($('#places'), `<h3>Your places</h3>${own.length ? `<div class="chips">${own.map(i => chip(s, i, `data-tile="${i}"`)).join('')}</div>` : '<p class="fine">Nothing yet. Land on an unowned place to buy it.</p>'}${p.tows ? `<p class="fine">Tow passes: ${p.tows}</p>` : ''}`);
 }
 
+// ---------- Direct messages ----------
+// /msg Name message reaches only that player. The host passes it to the two of you and keeps no copy.
+let dms = [];
+function gotDm(m) {
+  if (!view) return;
+  const last = view.log.filter(l => l.k === 'chat').at(-1)?.n ?? -1;
+  dms.push({ ...m, after: last });
+  if (dms.length > 100) dms.shift();
+  const log = $('#log');
+  if (log) renderLog(true);
+  const tab = $('aside .tabs [data-tab=talk]');
+  if (m.from !== me && tab && $('aside').dataset.tab !== 'talk') tab.classList.add('new');
+  if (m.from !== me) { const f = pl(view, m.from); toast(`Message from ${f?.name ?? 'a player'}`); }
+}
+// Who a /msg is for: the longest player name it starts with.
+const dmPeople = () => (view?.players ?? []).filter(p => p.id !== me && !p.bot && !p.out);
+function dmTarget(text) {
+  return dmPeople().filter(p => text.startsWith(`/msg ${p.name} `) || text === `/msg ${p.name}`).sort((a, b) => b.name.length - a.name.length)[0] ?? null;
+}
+let mention = null;
+function hideMention() { mention?.remove(); mention = null; }
+function showMention(box) {
+  const typed = box.value.slice(5).toLowerCase();
+  const list = dmPeople().filter(p => p.name.toLowerCase().startsWith(typed.trim()));
+  hideMention();
+  if (!list.length) return;
+  mention = document.createElement('ul');
+  mention.className = 'mention'; mention.setAttribute('role', 'listbox'); mention.setAttribute('aria-label', 'Message who');
+  mention.innerHTML = list.map(p => `<li><button type="button" role="option" data-dm="${esc(p.id)}">${helmet(COLORS[p.color])}<span>${esc(p.name)}</span>${p.away ? '<small>Away</small>' : ''}</button></li>`).join('');
+  box.closest('form').append(mention);
+}
+document.addEventListener('input', e => {
+  if (e.target.closest?.('#chat')) {
+    const v = e.target.value;
+    if (/^\/msg /i.test(v) && !dmTarget(v)) showMention(e.target); else hideMention();
+  }
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-dm]');
+  if (b) { const p = pl(view, b.dataset.dm), box = $('#chat input'); box.value = `/msg ${p.name} `; hideMention(); box.focus(); return; }
+  if (mention && !e.target.closest('#chat')) hideMention();
+});
+
+// ---------- Race control activity (full admins only) ----------
+let feedBox = null;
+function seenToast(n) {
+  const s = room?.state ?? view, name = id => (id === me ? 'You' : pl(s, id)?.name ?? 'Someone');
+  const def = PRANKS[n.k];
+  if (!def) return;
+  const to = n.to === 'all' ? 'everyone' : n.to === n.from ? 'themselves' : n.to === me ? 'you' : name(n.to);
+  const text = def.group === 'Sounds' ? `${name(n.from)} played ${def.name} for ${to}` : `${name(n.from)} showed ${to} ${def.name}`;
+  feedBox ||= Object.assign(document.createElement('div'), { className: 'spy', popover: 'manual' });
+  if (!feedBox.isConnected) document.body.append(feedBox);
+  const el = Object.assign(document.createElement('p'), { textContent: text });
+  feedBox.append(el);
+  // Prank screens are popovers too; showing this one again puts it back on top of them.
+  try { if (feedBox.matches(':popover-open')) feedBox.hidePopover(); feedBox.showPopover(); } catch { /* older browsers: a plain fixed layer */ }
+  while (feedBox.children.length > 4) feedBox.firstChild.remove();
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); if (!feedBox.children.length) try { feedBox.hidePopover(); } catch { /* not open */ } }, 300); }, 4500);
+}
+
 // On a phone the standings, places and chat share one space under the board, one tab at a time.
 let chatSeen = -1;
 document.addEventListener('click', e => {
@@ -795,10 +875,16 @@ function renderLog(atEnd) {
   const said = s.log.filter(l => l.k === 'chat').length, tab = $('aside .tabs [data-tab=talk]');
   if (tab && chatSeen >= 0 && said > chatSeen && $('aside').dataset.tab !== 'talk') tab.classList.add('new');
   chatSeen = said;
-  paint(el, s.log.filter(l => l.k === 'chat').map(l => {
+  const chats = s.log.filter(l => l.k === 'chat'), who = id => pl(s, id);
+  const dmLine = d => { const f = who(d.from), t = who(d.to);
+    return `<p class="dm"><span class="dm-tag">${d.from === me ? `To ${esc(t?.name ?? 'them')}` : `From ${esc(f?.name ?? 'them')}`}</span> ${esc(d.m)}</p>`; };
+  // Each DM sits after the chat line that was newest when it arrived.
+  const lines = [...dms.filter(d => d.after < 0).map(dmLine)];
+  for (const l of chats) {
     const p = pl(s, l.p);
-    return `<p><b style="--c:${COLORS[p?.color ?? 0]}">${esc(p?.name ?? 'Rookie')}</b> ${esc(l.text)}</p>`;
-  }).join('') || '<p class="fine">No messages yet.</p>');
+    lines.push(`<p><b style="--c:${COLORS[p?.color ?? 0]}">${esc(p?.name ?? 'Rookie')}</b> ${esc(l.text)}</p>`, ...dms.filter(d => d.after === l.n).map(dmLine));
+  }
+  paint(el, lines.join('') || '<p class="fine">No messages yet. Type /msg to message one player.</p>');
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
 
@@ -971,8 +1057,20 @@ document.addEventListener('submit', e => {
     status = e.submitter?.value === 'solo' ? 'solo' : '';
     join({ solo: status === 'solo' });
   } else if (e.target.id === 'chat') {
-    const box = $('input', e.target);
-    if (box.value.trim()) send({ t: 'chat', m: box.value });
+    const box = $('input', e.target), text = box.value;
+    hideMention();
+    // Typed into chat, ADMIN unlocks race control instead of being sent (handy on a phone).
+    if (text.trim() === 'ADMIN') { box.value = ''; unlockLite(); return; }
+    if (/^\/msg\b/i.test(text)) {
+      const to = dmTarget(text);
+      if (!to) { toast('Pick who to message from the list'); showMention(box); return; }
+      const body = text.slice(`/msg ${to.name} `.length).trim();
+      if (!body) { toast(`Type a message for ${to.name}`); return; }
+      room?.dm(to.id, body);
+      box.value = `/msg ${to.name} `;
+      return;
+    }
+    if (text.trim()) send({ t: 'chat', m: text });
     box.value = '';
   }
 });
