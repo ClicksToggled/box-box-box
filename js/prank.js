@@ -5,55 +5,21 @@ import { wordmark } from './logo.js';
 
 const VIDEO = 'media/let-claude-cook.mp4', AI = 'media/ai-meme.mp4', EPIC = 'media/epic-edit.mp4', CALL = 'media/incoming-call.mp4';
 export const MEMES = [1, 2, 3, 4, 5, 6].map(n => `media/memes/meme-${n}.jpg`);
-const RADIO = 'audio/team-radio.mp3';
+const SFX = name => `audio/sfx/${name}.mp3`;
 const $ = (q, el = document) => el.querySelector(q);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- Sounds ----------
 // Every prank sound and video follows the player's own volume slider, on the same curve as the game's sounds.
-// The videos were all evened out to the same loudness, so none is louder than another. Sound off means silent.
+// Every video and sound clip was evened out to the same loudness, so none is louder than another. Sound off means silent.
 export function level() {
   let on = true, vol = 80;
   try { on = localStorage.getItem('box-sound') !== 'off'; vol = Number(localStorage.getItem('box-volume') ?? 80); } catch { /* defaults */ }
   return on ? (Math.min(100, Math.max(0, vol || 0)) / 100) ** 2 : 0;
 }
-let ac, out, gain;
-function audio() {
-  if (!ac) {
-    ac = new AudioContext();
-    out = ac.createDynamicsCompressor();
-    gain = ac.createGain();
-    out.connect(gain).connect(ac.destination);
-  }
-  gain.gain.value = 0.7 * level();
-  ac.resume();
-  return ac;
-}
-// notes: [frequency, start, length, end frequency]
-function tones(notes, type, vol = 0.3) {
-  const a = audio();
-  for (const [f, at, len, to] of notes) {
-    const o = a.createOscillator(), e = a.createGain(), t = a.currentTime + at;
-    o.type = type;
-    o.frequency.setValueAtTime(f, t);
-    if (to) o.frequency.linearRampToValueAtTime(to, t + len);
-    e.gain.setValueAtTime(0.0001, t);
-    e.gain.exponentialRampToValueAtTime(vol, t + 0.02);
-    e.gain.setValueAtTime(vol, t + len - 0.05);
-    e.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(e).connect(out);
-    o.start(t); o.stop(t + len + 0.02);
-  }
-}
 const clip = src => { const el = new Audio(src); el.volume = level(); el.play().catch(() => {}); };
 
-const horn = () => {
-  const blasts = [[0, 0.26], [0.34, 0.26], [0.68, 0.26], [1.02, 1.1]];
-  tones(blasts.flatMap(([at, len]) => [466, 587, 698, 233].map((f, i) => [f * (1 + i * 0.002), at, len])), 'sawtooth', 0.14);
-};
-const siren = () => tones(Array.from({ length: 6 }, (_, i) => [i % 2 ? 1300 : 650, i * 0.5, 0.5, i % 2 ? 650 : 1300]), 'sine', 0.35);
-const buzzer = () => tones([[92, 0, 1.1], [98, 0, 1.1], [46, 0, 1.1]], 'square', 0.12);
 
 // ---------- Screens ----------
 const live = new Map();
@@ -181,10 +147,13 @@ function video(src = VIDEO) {
 
 // Everything the panel can send, in the order it shows them.
 export const PRANKS = {
-  horn: { group: 'Sounds', name: 'Air horn', note: 'Three blasts and a long one', run: horn },
-  siren: { group: 'Sounds', name: 'Siren', note: 'Three seconds of panic', run: siren },
-  buzzer: { group: 'Sounds', name: 'Wrong buzzer', note: 'Game show fail', run: buzzer },
-  radio: { group: 'Sounds', name: 'Team radio', note: 'The box box clip', run: () => clip(RADIO) },
+  sad: { group: 'Sounds', name: 'SpongeBob sad', note: 'Three sad seconds', run: () => clip(SFX('spongebob-sad')) },
+  huss: { group: 'Sounds', name: 'Huss huss huss', note: 'Three seconds', run: () => clip(SFX('huss-huss-huss')) },
+  death: { group: 'Sounds', name: 'Fortnite death', note: 'Eliminated', run: () => clip(SFX('fortnite-death')) },
+  ping: { group: 'Sounds', name: 'Discord ping', note: 'Someone wants you', run: () => clip(SFX('discord-ping')) },
+  notify: { group: 'Sounds', name: 'Discord notification', note: 'New message', run: () => clip(SFX('discord-notification')) },
+  leave: { group: 'Sounds', name: 'Discord leave', note: 'Someone left the call', run: () => clip(SFX('discord-leave')) },
+  mystery: { group: 'Sounds', name: 'Mystery sound', note: 'About a second', run: () => clip(SFX('mystery-sound')) },
   cook: { group: 'Sounds', name: 'Let him cook', note: 'Just the audio', run: () => clip(VIDEO) },
   meme: { group: 'Screens', name: 'Random meme', note: 'Until they give it a thumbs up', run: meme },
   video: { group: 'Screens', name: 'Let him cook video', note: 'Pops up with sound', run: () => video(VIDEO) },
