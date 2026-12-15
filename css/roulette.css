@@ -126,6 +126,29 @@
 .rl-mini { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 50%; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); transition: background .15s, transform .12s; }
 .rl-mini svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .rl-quick { flex: none; display: grid; gap: 6px; }
+/* Casino round: cash chips sit before the places, split from them by a hairline. */
+.rl-cash { flex: none; display: flex; gap: 4px; padding: 14px 12px 2px 0; box-shadow: 1px 0 0 var(--line); }
+.rl-cashchip { display: grid; justify-items: center; width: 52px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.rl-cashchip .chip { transition: transform .22s cubic-bezier(.2, .8, .3, 1), opacity .2s; }
+.rl-cashchip:hover .chip { transform: translateY(-3px); } .rl-cashchip:active .chip { transform: scale(.94); transition-duration: .08s; }
+.rl-cashchip:disabled { cursor: default; } .rl-cashchip:disabled .chip { opacity: .3; transform: none; }
+.rl-sums .win dd { color: var(--green, #6DC72B); }
+.rl-casino .rl-sums { grid-template-columns: 1fr 1fr 1fr; }
+/* The vote card over the race. */
+.vote-card { position: fixed; left: 50%; bottom: 24px; z-index: 40; translate: -50% 0; width: min(380px, calc(100vw - 24px)); display: grid; gap: 12px; padding: 18px; border-radius: 18px;
+  background: rgb(23 22 27 / .78); backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); color: #F4F1EC;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 0 0 1px rgb(255 255 255 / .07), 0 24px 60px rgb(0 0 0 / .5); animation: vote-in .35s cubic-bezier(.2, .8, .3, 1); }
+@keyframes vote-in { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+.vote-card h3 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
+.vote-card p { margin: 0; font-size: 13px; color: #C9C4CF; }
+.vote-card .tally { display: flex; justify-content: space-between; font-size: 12.5px; color: #A9A5AE; font-variant-numeric: tabular-nums; }
+.vote-card .bar { height: 4px; border-radius: 2px; background: rgb(255 255 255 / .08); overflow: hidden; } .vote-card .bar i { display: block; height: 100%; background: #6DC72B; transition: width .3s; }
+.vote-card .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vote-card button { min-height: 44px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; cursor: pointer; transition: transform .1s; }
+.vote-card button:active { transform: scale(.97); }
+.vote-card .yes { background: #6DC72B; color: #0E1A07; } .vote-card .no { background: rgb(255 255 255 / .09); color: #F4F1EC; }
+@media (prefers-reduced-transparency: reduce) { .vote-card { background: #17161B; backdrop-filter: none; } }
+@media (prefers-reduced-motion: reduce) { .vote-card { animation: none; } }
 .rl-quick button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-weight: 600; white-space: nowrap; transition: background .15s, transform .12s; }
 .rl-mini:hover, .rl-quick button:hover { background: #2D2C34; } .rl-mini:active, .rl-quick button:active { transform: scale(.95); }
 .rl .rl-go { min-height: 58px; padding: 0 24px; border: 0; border-radius: 14px; background: var(--green); color: #0E1A07; font-size: 18px; font-weight: 600; box-shadow: 0 4px 0 #3F7F12; transition: transform .12s, box-shadow .12s, background .15s; }
@@ -188,7 +211,7 @@
   .rl-tray { position: sticky; bottom: 0; z-index: 4; grid-template-columns: 1fr; gap: 10px; margin: 0 -14px; padding: 10px 14px 14px; background: rgb(8 7 10 / .94); backdrop-filter: blur(12px); box-shadow: 0 -1px 0 var(--line); }
   .rl-sums { grid-template-columns: repeat(4, auto); justify-content: space-between; } .rl-sums div { display: grid; gap: 0; } .rl-sums dt { font-size: 11.5px; }
   .rl-rack { justify-content: flex-start; gap: 8px; } .rl-chips { padding-top: 12px; } .chip { --s: 48px; } .rl-place { width: 60px; }
-  .rl-rack { flex-wrap: wrap; } .rl-chips { flex: 1 1 100%; order: -1; } .rl-quick { flex: 1; grid-template-columns: 1fr 1fr; } .rl-quick button { min-height: 44px; }
+  .rl-rack { flex-wrap: wrap; } .rl-chips { flex: 1 1 100%; order: -1; } .rl-cash { flex: 1 1 100%; order: -2; justify-content: center; box-shadow: 0 1px 0 var(--line); padding: 10px 0 8px; } .rl-quick { flex: 1; grid-template-columns: 1fr 1fr; } .rl-quick button { min-height: 44px; }
   .rl-sums dd { font-size: 14px; } .rl-tray { gap: 6px; } .rl-chips { padding-top: 10px; } .rl .rl-go { min-height: 52px; }
 }
 @media (max-width: 640px) {

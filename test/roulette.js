@@ -1,6 +1,6 @@
 // The last-chance roulette's fairness rules, one by one.
 import assert from 'node:assert/strict';
-import { newGame, addPlayer, act, pl, tilesOf, cantGamble, rouletteTimeUp, RL_PRIZE } from '../js/engine.js';
+import { newGame, addPlayer, act, pl, tilesOf, cantGamble, rouletteTimeUp, voteTimeUp, CASINO_GAP, RL_PRIZE } from '../js/engine.js';
 import { autoMove } from '../js/bot.js';
 import { TILES } from '../js/board.js';
 import { BETS, ORDER } from '../js/roulette.js';
@@ -133,6 +133,116 @@ for (const to of ['ana', 'bank']) {
   assert.equal(autoMove(s, () => false, {}), null, 'nothing else moves while the wheel is open');
   act(s, bo.id, { t: 'rlSpin', bet: 'n7', stake: [JEDDAH] });
   assert.equal(autoMove(s, () => true, {}), null);
+}
+
+// ---------- The casino round ----------
+// Ana, Bo and Cy race with no debts; Dee is a bot. Bo is on turn 2 of the round when someone types GAMBLE.
+function casino() {
+  const s = newGame();
+  for (const name of ['Ana', 'Bo', 'Cy']) addPlayer(s, { name });
+  addPlayer(s, { name: 'Dee', bot: true });
+  s.hostId = s.players[0].id;
+  assert.equal(act(s, s.hostId, { t: 'start' }), null);
+  const [ana, bo, cy, dee] = ['Ana', 'Bo', 'Cy', 'Dee'].map(n => s.players.find(p => p.name === n));
+  dee.bot = true;
+  // Seats in a known order: Ana, Bo, Cy, Dee.
+  s.players = [ana, bo, cy, dee];
+  for (const p of s.players) p.cash = 1000;
+  s.own[JEDDAH] = { o: ana.id, h: 0, m: false };
+  s.own[SPA] = { o: bo.id, h: 0, m: false };
+  s.turn = 1;
+  return { s, ana, bo, cy, dee, T: 1_000_000 };
+}
+// The vote needs most of the people at the table (bots and players who are away don't count).
+{
+  const { s, ana, bo, cy, dee, T } = casino();
+  assert.equal(act(s, ana.id, { t: 'gamble', now: T }), null);
+  assert.deepEqual(s.vote.yes, [ana.id]);
+  assert.match(act(s, ana.id, { t: 'vote', yes: true }), /already voted/);
+  assert.match(act(s, dee.id, { t: 'vote', yes: true }), /can't vote/);
+  assert.match(act(s, bo.id, { t: 'roll' }), /vote/, 'the race waits for the vote');
+  assert.equal(act(s, cy.id, { t: 'vote', yes: false }), null);
+  assert(s.vote, 'one yes and one no of three: still open');
+  assert.equal(act(s, bo.id, { t: 'vote', yes: true }), null);
+  assert.equal(s.vote, null);
+  // Seat order from whoever's turn it is; the bot sits out.
+  assert.deepEqual(s.casino.order, [bo.id, cy.id, ana.id]);
+  assert.equal(s.roulette.by, bo.id);
+  assert.equal(s.roulette.mode, 'casino');
+}
+// Most say no: the vote fails early and the race carries on. Nobody votes: it times out.
+{
+  const { s, ana, bo, cy, T } = casino();
+  act(s, ana.id, { t: 'gamble', now: T });
+  act(s, bo.id, { t: 'vote', yes: false }); act(s, cy.id, { t: 'vote', yes: false });
+  assert.equal(s.vote, null); assert.equal(s.casino, null);
+  assert.equal(act(s, bo.id, { t: 'roll' }), null);
+}
+{
+  const { s, ana, T } = casino();
+  act(s, ana.id, { t: 'gamble', now: T });
+  voteTimeUp(s);
+  assert.equal(s.vote, null); assert.equal(s.casino, null);
+}
+// Once every five minutes, counted by the host's clock, whether or not the vote passed.
+{
+  const { s, ana, bo, T } = casino();
+  act(s, ana.id, { t: 'gamble', now: T });
+  voteTimeUp(s);
+  assert.match(act(s, bo.id, { t: 'gamble', now: T + 60_000 }), /opens again in 4 minutes/);
+  assert.match(act(s, bo.id, { t: 'gamble' }), /Unknown move/, 'a client with no host stamp is refused');
+  assert.equal(act(s, bo.id, { t: 'gamble', now: T + CASINO_GAP }), null);
+}
+// Not over a debt or an auction, and the last-chance roulette isn't offered while the casino runs.
+{
+  const { s, ana, bo, T } = casino();
+  s.debts = [{ from: bo.id, to: ana.id, amt: 50, pot: false }];
+  assert.match(act(s, ana.id, { t: 'gamble', now: T }), /current business/);
+}
+// One bet each, cash and places at the normal odds, then the race resumes exactly where it was.
+{
+  const { s, ana, bo, cy, T } = casino();
+  const before = { turn: s.turn, step: s.step, round: s.round, pos: s.players.map(p => p.pos) };
+  act(s, ana.id, { t: 'gamble', now: T }); act(s, bo.id, { t: 'vote', yes: true });
+  // Bo: 100 cash and Spa on red, and wins. Paid the odds on the whole stake, keeps Spa.
+  assert.match(act(s, bo.id, { t: 'rlSpin', bet: 'red', stake: [], cash: 2000 }), /that much cash/);
+  assert.match(act(s, bo.id, { t: 'rlSpin', bet: 'red', stake: [JEDDAH], cash: 0 }), /your own places/);
+  assert.match(act(s, bo.id, { t: 'rlSpin', bet: 'red', stake: [], cash: 0 }), /chips on the table/);
+  assert.match(act(s, cy.id, { t: 'rlSpin', bet: 'red', stake: [], cash: 50 }), /not yours/, 'only the player whose go it is');
+  assert.equal(act(s, bo.id, { t: 'rlSpin', bet: 'red', stake: [SPA], cash: 100 }), null);
+  assert.match(act(s, bo.id, { t: 'rlSpin', bet: 'red', stake: [], cash: 50 }), /not yours/, 'one bet each');
+  const spa = TILES[SPA].price;
+  land(s, BETS.red.nums[0]);
+  assert.equal(bo.cash, 1000 + 100 + spa);
+  assert.equal(s.own[SPA].o, bo.id);
+  // Cy sits out; Ana bets 200 cash and Jeddah on number 7 and misses: the bank keeps the cash, Jeddah goes back on sale.
+  assert.equal(s.roulette.by, cy.id);
+  assert.equal(act(s, cy.id, { t: 'rlLeave' }), null);
+  assert.equal(s.roulette.by, ana.id);
+  act(s, ana.id, { t: 'rlSpin', bet: 'n7', stake: [JEDDAH], cash: 200 });
+  land(s, 8);
+  assert.equal(ana.cash, 800);
+  assert.equal(s.own[JEDDAH], undefined);
+  // That was everyone: the casino closes and the race picks up where it stopped.
+  assert.equal(s.casino, null); assert.equal(s.roulette, null);
+  assert.deepEqual({ turn: s.turn, step: s.step, round: s.round, pos: s.players.map(p => p.pos) }, before);
+  assert.equal(act(s, bo.id, { t: 'roll' }), null);
+}
+// Running out of time sits that player out; the next one gets the wheel.
+{
+  const { s, ana, bo, cy, T } = casino();
+  act(s, ana.id, { t: 'gamble', now: T }); act(s, bo.id, { t: 'vote', yes: true });
+  rouletteTimeUp(s);
+  assert.equal(bo.out, false, 'timing out in the casino never busts you');
+  assert.equal(s.roulette.by, cy.id);
+}
+// A player who goes broke on the casino table can still be bust later by a debt, as normal; and a casino win on 0 pays 35 to 1.
+{
+  const { s, ana, bo, T } = casino();
+  act(s, ana.id, { t: 'gamble', now: T }); act(s, bo.id, { t: 'vote', yes: true });
+  act(s, bo.id, { t: 'rlSpin', bet: 'n0', stake: [], cash: 10 });
+  land(s, 0);
+  assert.equal(bo.cash, 1000 + 350);
 }
 
 console.log('Roulette: every fairness rule holds.');

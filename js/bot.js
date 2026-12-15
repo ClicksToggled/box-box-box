@@ -44,6 +44,7 @@ export function autoMove(s, isAuto, memo) {
   if (s.phase !== 'play') return null;
   const auto = p => p && !p.out && isAuto(p);
   // Bots never gamble. A friend who drops out mid-bet walks away from the table; a spin in progress settles itself.
+  if (s.vote) return null;
   if (s.roulette) { const p = pl(s, s.roulette.by); return s.roulette.step === 'bet' && auto(p) ? { p, a: { t: 'rlLeave' } } : null; }
   if (s.auction) {
     const a = s.auction;

@@ -1,7 +1,7 @@
 import { TILES, GROUPS, SIZE, WEATHER, COLORS, HELMETS, MAX_PLAYERS, TYRE_RENT, PACE, inGroup } from './board.js';
-import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, cantGamble, owedBy, stakeValue, RL_PRIZE, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
+import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, cantGamble, owedBy, stakeValue, RL_PRIZE, votesNeeded, voters, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
 import { TRACKS } from './tracks.js';
-import { Room, hash, BID_TIME, BET_TIME } from './room.js';
+import { Room, hash, BID_TIME, BET_TIME, VOTE_TIME } from './room.js';
 import { roulette as openWheel } from './roulette-ui.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
@@ -532,6 +532,7 @@ function render() {
   renderPanel(); renderSeats(); renderOffers(); renderPlaces(); renderLog(atEnd); renderFeed(); renderStatus(); renderClock();
   if (openTile !== null && dialog.open) showTile(openTile);
   syncWheel(s);
+  syncVote(s);
 }
 
 // ---------- Last-chance roulette ----------
@@ -542,7 +543,8 @@ const CHIP_INK = { tyres: '#4B4F58', lab: '#7B6A52' };
 function syncWheel(s) {
   const r = s.phase === 'play' ? s.roulette : null;
   if (wheel && r?.k !== wheel.k) {
-    if (!wheel.spun) wheel.ui.close();
+    // In the casino the next player's table replaces this one; a debt spin leaves its result up until dismissed.
+    if (!wheel.spun || wheel.casino) wheel.ui.close();
     wheel.pending?.reject();
     wheel = null;
   }
@@ -555,23 +557,59 @@ function syncWheel(s) {
         note: o.m ? 'Mortgaged, half value' : o.h ? (o.h === 5 ? 'Pit complex' : `${o.h} grandstand${o.h > 1 ? 's' : ''}`) : '' };
     });
     dialog.close();
-    const k = r.k;
+    const k = r.k, casino = r.mode === 'casino', c = s.casino;
+    const at = casino ? c.order.indexOf(r.by) : -1;
     const ui = openWheel({
-      debt: { to: !debt?.to ? 'the stewards' : debt.to === me ? 'you' : pl(s, debt.to).name, amt: owedBy(s, r.by), why: '' },
-      cash: p.cash, places, prize: RL_PRIZE, history: s.spins ?? [], until: r.step === 'bet' ? Date.now() + BET_TIME : null,
-      watchers: alive(s).filter(q => q.id !== r.by).map(q => ({ name: q.name, color: COLORS[q.color], owed: q.id === debt?.to })),
+      casino,
+      debt: casino ? null : { to: !debt?.to ? 'the stewards' : debt.to === me ? 'you' : pl(s, debt.to).name, amt: owedBy(s, r.by), why: '' },
+      turnNote: casino ? `player ${at + 1} of ${c.order.length}` : '', lastGo: casino && at === c.order.length - 1,
+      cash: p.cash, places, prize: casino ? null : RL_PRIZE, history: s.spins ?? [], until: r.step === 'bet' ? Date.now() + BET_TIME : null,
+      watchers: alive(s).filter(q => q.id !== r.by).map(q => ({ name: q.name, color: COLORS[q.color], owed: q.id === debt?.to,
+        note: casino ? (c.order.indexOf(q.id) < 0 ? 'Watching' : c.order.indexOf(q.id) < at ? 'Has bet' : 'Up next') : undefined })),
       view: r.by === me ? null : { name: p.name, bet: null, stake: [] },
-      decide: (bet, stake) => new Promise((resolve, reject) => { if (wheel?.k === k) wheel.pending = { resolve, reject }; send({ t: 'rlSpin', bet, stake }); }),
+      decide: (bet, stake, cash) => new Promise((resolve, reject) => { if (wheel?.k === k) wheel.pending = { resolve, reject }; send({ t: 'rlSpin', bet, stake, cash }); }),
       onLeave: () => send({ t: 'rlLeave' }),
     });
-    wheel = { k, ui, spun: false, pending: null };
+    wheel = { k, ui, spun: false, pending: null, casino };
   }
   if (r.step === 'spin' && !wheel.spun) {
     wheel.spun = true;
     if (wheel.pending) { wheel.pending.resolve(r.n); wheel.pending = null; }
-    else { wheel.ui.show(r.bet, r.stake); wheel.ui.spin(r.n); }
+    else { wheel.ui.show(r.bet, r.stake, r.cash ?? 0); wheel.ui.spin(r.n); }
   }
 }
+
+// ---------- The casino vote ----------
+// A card over the race while the table votes. Typing G-A-M-B-L-E anywhere (or "gamble" in chat) calls it.
+let voteCard = null;
+function syncVote(s) {
+  const v = s.phase === 'play' ? s.vote : null;
+  if (!v) { voteCard?.el.remove(); voteCard = null; return; }
+  if (voteCard?.k !== v.k) {
+    voteCard?.el.remove();
+    const el = document.createElement('div');
+    el.className = 'vote-card'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Casino vote');
+    document.body.append(el);
+    voteCard = { k: v.k, el, until: Date.now() + VOTE_TIME };
+    el.addEventListener('click', e => { const b = e.target.closest('[data-vote]'); if (b) send({ t: 'vote', yes: b.dataset.vote === 'yes' }); });
+  }
+  const need = votesNeeded(s), n = voters(s).length, mine = voters(s).some(q => q.id === me), voted = v.yes.includes(me) || v.no.includes(me);
+  const by = v.by === me ? 'You want' : `${esc(pl(s, v.by).name)} wants`;
+  voteCard.el.innerHTML = `<h3>Open the casino?</h3>
+    <p>${by} a casino round: everyone bets cash or places on one spin, then the race carries on where it stopped.</p>
+    <div class="bar"><i style="width:${(100 * v.yes.length) / need}%"></i></div>
+    <div class="tally"><span>${v.yes.length} of ${need} yes votes needed</span><span>${v.no.length} no · ${n - v.yes.length - v.no.length} to vote</span></div>
+    ${mine && !voted ? '<div class="acts"><button type="button" class="no" data-vote="no">Keep racing</button><button type="button" class="yes" data-vote="yes">Gamble</button></div>' : `<p>${voted ? 'You voted. ' : ''}Waiting for the others.</p>`}`;
+}
+// Letters typed outside a text box, kept just long enough to spell the code.
+let typed = '';
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, [contenteditable]')) return;
+  if (e.key === ' ') return;
+  if (!/^[a-z]$/i.test(e.key)) { typed = ''; return; }
+  typed = (typed + e.key.toLowerCase()).slice(-6);
+  if (typed === 'gamble' && view?.phase === 'play' && pl(view, me) && !pl(view, me).out) { typed = ''; send({ t: 'gamble' }); }
+});
 
 function renderStatus() {
   const el = $('#status');
@@ -596,6 +634,13 @@ function renderPanel() {
     head = s.winner === me ? "You're the champion!" : `${esc(pl(s, s.winner).name)} is the champion`;
     body = `<ol class="ranks">${rank.map(q => `<li>${helmet(COLORS[q.color])}<span>${esc(q.name)}</span><b>${q.out ? 'Retired' : num(worth(s, q.id))}</b></li>`).join('')}</ol>`;
     acts = s.hostId === me ? btn('rematch', 'Back to lobby', true) : '<p>The host can open a new game.</p>';
+  } else if (s.vote) {
+    head = 'The table is voting';
+    body = '<p>On a casino round. The race waits until the vote is in.</p>';
+  } else if (s.roulette?.mode === 'casino') {
+    const who = pl(s, s.roulette.by);
+    head = 'Casino round';
+    body = `<p>${who.id === me ? "It's your bet" : `${esc(who.name)} is betting`}. Everyone gets one go, then the race carries on.</p>`;
   } else if (s.roulette) {
     const who = pl(s, s.roulette.by);
     head = who.id === me ? "You're at the roulette table" : `${esc(who.name)} is at the roulette table`;
@@ -807,6 +852,7 @@ function showHelp() {
     <li><b>Watch the weather.</b> It changes every round. On a dry track, street circuits (Night, City and Park Streets) charge 50% more and tyre depots charge half. On a wet track, tyre depots charge double and street circuits half.</li>
     <li><b>Trade.</b> Use the arrows next to a player to swap places, cash or tow passes at any time.</li>
     <li><b>Stay in the race.</b> If you can't pay a debt, you retire. The last one racing wins, or the richest when the rounds run out.</li>
+    <li><b>Casino round.</b> Type G-A-M-B-L-E (or say "gamble" in chat) to call a vote, at most once every five minutes. If most players agree, everyone gets one bet with cash or places at the normal odds: win and you keep your stake and collect the winnings, miss and the bank keeps the cash and the places go back on sale. Then the race carries on where it stopped.</li>
     <li><b>Last-chance roulette.</b> Once a game, if a debt is more than selling and mortgaging everything would raise, you can bet your places on one spin. Your stake times the bet's odds must cover what you're short. Land it and the bank pays the debt, leaves you ${RL_PRIZE} and takes the staked places back on sale. Miss and you're out, just as if you gave up.</li></ul><p class="fine credit">Circuit maps by Tomislav Bacinger. Icons by Phosphor. Both MIT licensed. Team names, emblems and the radio sound belong to their owners. Made for private play; not linked to Formula 1 or any team.</p>`);
 }
 

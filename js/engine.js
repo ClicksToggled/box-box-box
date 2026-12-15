@@ -94,6 +94,7 @@ export function cantGamble(s, id) {
   const p = pl(s, id);
   if (!s.settings.roulette) return 'Roulette is off in this game.';
   if (s.phase !== 'play' || !p || p.out) return "You can't do that right now.";
+  if (s.casino || s.vote) return 'Wait for the casino round to finish.';
   if (s.debts[0]?.from !== id) return "The roulette is only for a debt you can't pay.";
   if (s.auction) return 'Wait for the auction to finish.';
   if (p.spun) return "You've had your one spin this game.";
@@ -103,14 +104,58 @@ export function cantGamble(s, id) {
   if (!all || payout('n0', all) < owed - p.cash) return "Your places aren't worth enough to cover it, even on one number.";
   return null;
 }
-// The bet window ran out: that counts as giving up.
+// The bet window ran out. In the casino that's sitting it out; for a debt it counts as giving up.
 export function rouletteTimeUp(s) {
   const r = s.roulette;
   if (!r || r.step !== 'bet') return;
   s.fx = [];
+  if (r.mode === 'casino') { say(s, 'info', 'runs out of time and sits this one out.', r.by); nextGo(s); return; }
   s.roulette = null;
   say(s, 'bad', 'runs out of time at the roulette table.', r.by);
   bust(s, pl(s, r.by));
+}
+
+// ---------- The casino ----------
+// Typing GAMBLE calls a vote, at most once every five minutes. If most of the players who are here agree, each of
+// them gets one bet, in seat order from whoever's turn it is, with cash and places at the normal odds. Then the
+// race carries on from exactly where it stopped. Bots don't vote or bet.
+export const CASINO_GAP = 5 * 60 * 1000;
+export const voters = s => alive(s).filter(q => !q.bot && !q.away);
+export const votesNeeded = s => Math.floor(voters(s).length / 2) + 1;
+function settleVote(s) {
+  const v = s.vote, n = voters(s).length, need = votesNeeded(s);
+  if (v.yes.length >= need) openCasino(s);
+  else if (v.no.length > n - need) { s.vote = null; say(s, 'info', 'The table votes to keep racing.'); }
+}
+export function voteTimeUp(s) {
+  if (!s.vote) return;
+  s.fx = [];
+  s.vote = null;
+  say(s, 'info', 'Not enough votes for the casino. The race carries on.');
+}
+function openCasino(s) {
+  s.vote = null;
+  const order = [];
+  for (let k = 0; k < s.players.length; k++) {
+    const q = s.players[(s.turn + k) % s.players.length];
+    if (!q.out && !q.bot && !q.away) order.push(q.id);
+  }
+  s.casino = { order, at: -1 };
+  say(s, 'good', 'The casino is open. Everyone gets one bet, then the race carries on.');
+  s.fx.push({ t: 'casino' });
+  nextGo(s);
+}
+// Hands the wheel to the next player in the round, or closes the casino after the last.
+function nextGo(s) {
+  const c = s.casino;
+  s.roulette = null;
+  if (!c) return;
+  while (++c.at < c.order.length) {
+    const q = pl(s, c.order[c.at]);
+    if (q && !q.out) { s.roulette = { k: s.nextId++, mode: 'casino', by: q.id, step: 'bet', bet: null, stake: [], cash: 0, n: null }; return; }
+  }
+  s.casino = null;
+  say(s, 'info', 'The casino closes. Back to the race.');
 }
 
 // Debts are paid in order as soon as the debtor can cover them.
@@ -255,7 +300,7 @@ function bust(s, p) {
   const was = cur(s) === p, to = s.debts.find(d => d.from === p.id)?.to;
   const heir = to && !pl(s, to).out ? pl(s, to) : null;
   p.out = true; p.gravel = 0;
-  if (s.roulette?.by === p.id) s.roulette = null;
+  if (s.roulette?.by === p.id) { s.roulette = null; if (s.casino) nextGo(s); }
   for (const i of tilesOf(s, p.id)) {
     const o = s.own[i];
     if (!heir) { delete s.own[i]; continue; }
@@ -352,7 +397,7 @@ const MOVES = {
     if (s.players.length < 2) return 'You need at least 2 players.';
     for (let i = s.players.length - 1; i > 0; i--) { const j = rnd(i + 1); [s.players[i], s.players[j]] = [s.players[j], s.players[i]]; }
     for (const q of s.players) Object.assign(q, { cash: s.settings.cash, pos: 0, gravel: 0, tows: 0, out: false, spun: false });
-    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [] });
+    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [], vote: null, casino: null, casinoAt: 0 });
     say(s, 'info', 'The lights go out and the race is on.');
     if (s.settings.weather) say(s, 'weather', `${WEATHER[0].name}. ${WEATHER[0].note}`);
     s.fx.push({ t: 'start' });
@@ -518,9 +563,31 @@ const MOVES = {
     say(s, 'bad', 'sits down at the roulette table for one last spin.', p.id);
     s.fx.push({ t: 'roulette' });
   },
+  // Typed code: the host stamps the time, so a player can't fake their way past the five-minute wait.
+  gamble(s, p, a) {
+    if (s.vote || s.casino || s.roulette) return 'The casino is already open.';
+    if (s.debts.length || s.auction) return 'Finish the current business first.';
+    if (!isInt(a.now)) return 'Unknown move.';
+    const wait = (s.casinoAt || 0) + CASINO_GAP - a.now;
+    if (s.casinoAt && wait > 0) { const m = Math.ceil(wait / 60000); return `The casino opens again in ${m} minute${m > 1 ? 's' : ''}.`; }
+    s.casinoAt = a.now;
+    s.vote = { k: s.nextId++, by: p.id, yes: [p.id], no: [] };
+    say(s, 'info', 'wants to open the casino. Everyone votes.', p.id);
+    s.fx.push({ t: 'vote' });
+    settleVote(s);
+  },
+  vote(s, p, a) {
+    const v = s.vote;
+    if (!v) return 'The vote is over.';
+    if (p.bot || p.away) return "You can't vote right now.";
+    if (v.yes.includes(p.id) || v.no.includes(p.id)) return 'You already voted.';
+    (a.yes === true ? v.yes : v.no).push(p.id);
+    settleVote(s);
+  },
   rlLeave(s, p) {
     const r = s.roulette;
     if (!r || r.by !== p.id || r.step !== 'bet') return 'The wheel is already spinning.';
+    if (r.mode === 'casino') { say(s, 'info', 'sits this one out.', p.id); nextGo(s); return; }
     s.roulette = null;
     say(s, 'info', 'leaves the roulette table to raise the cash another way.', p.id);
   },
@@ -529,6 +596,15 @@ const MOVES = {
     if (!r || r.by !== p.id || r.step !== 'bet') return 'The wheel is not yours to spin.';
     if (typeof a.bet !== 'string' || !Object.hasOwn(BETS, a.bet)) return 'Pick a bet first.';
     const st = a.stake;
+    if (r.mode === 'casino') {
+      const cash = a.cash ?? 0;
+      if (!isInt(cash) || cash > p.cash) return "You don't have that much cash.";
+      if (!Array.isArray(st) || st.length > SIZE || new Set(st).size !== st.length || !st.every(i => isInt(i) && ownerOf(s, i) === p.id)) return 'Put your own places on the table.';
+      if (!cash && !st.length) return 'Put some chips on the table first.';
+      Object.assign(r, { step: 'spin', bet: a.bet, stake: [...st], cash, n: ORDER[rnd(ORDER.length)] });
+      s.fx.push({ t: 'spin' });
+      return;
+    }
     if (!Array.isArray(st) || !st.length || st.length > SIZE || new Set(st).size !== st.length || !st.every(i => isInt(i) && ownerOf(s, i) === p.id)) return 'Put your own places on the table.';
     const value = st.reduce((sum, i) => sum + stakeValue(s, i), 0);
     if (payout(a.bet, value) < owedBy(s, p.id) - p.cash) return "That stake doesn't cover your debt on this bet.";
@@ -541,9 +617,27 @@ const MOVES = {
     const r = s.roulette;
     if (!r || r.step !== 'spin') return 'There is no spin to settle.';
     const p = pl(s, r.by);
-    s.roulette = null;
     (s.spins ||= []).push(r.n);
     if (s.spins.length > 10) s.spins.shift();
+    if (r.mode === 'casino') {
+      // A win pays the normal odds on the whole stake, and you keep your places. A miss: the bank keeps the cash
+      // and the places go back on sale.
+      const cash = Math.min(r.cash, p.cash), total = cash + r.stake.reduce((sum, i) => sum + stakeValue(s, i), 0), name = BETS[r.bet].name;
+      if (wins(r.bet, r.n)) {
+        const won = total * (BETS[r.bet].back - 1);
+        say(s, 'good', `bets ${total} on ${name}, the ball lands on ${r.n} and the bank pays ${won}.`, p.id);
+        gain(s, p, won);
+      } else {
+        p.cash -= cash;
+        if (cash) s.fx.push({ t: 'pay', from: p.id, to: null, amt: cash });
+        for (const i of r.stake) delete s.own[i];
+        tradeTidy(s);
+        say(s, 'bad', `bets ${total} on ${name} and the ball lands on ${r.n}. The bank keeps the stake.`, p.id);
+      }
+      nextGo(s);
+      return;
+    }
+    s.roulette = null;
     if (!wins(r.bet, r.n)) { say(s, 'bad', `bets on ${BETS[r.bet].name} and the ball lands on ${r.n}.`, p.id); bust(s, p); return; }
     const prize = owedBy(s, p.id) - p.cash + RL_PRIZE;
     for (const i of r.stake) delete s.own[i];
@@ -660,7 +754,7 @@ const CHEATS = {
 
 const ANYTIME = ['color', 'settings', 'addBot', 'kick', 'start', 'rematch'];
 // While the roulette is open the rest of the game waits.
-const AT_THE_WHEEL = [...ANYTIME, 'rlLeave', 'rlSpin', 'rlEnd'];
+const AT_THE_WHEEL = [...ANYTIME, 'rlLeave', 'rlSpin', 'rlEnd', 'vote'];
 
 // Applies one move. Returns an error message, or null if it went through.
 export function act(s, id, a) {
@@ -668,7 +762,7 @@ export function act(s, id, a) {
   if (!p || !a || !Object.hasOwn(MOVES, a.t)) return 'Unknown move.';
   if (!ANYTIME.includes(a.t) && (s.phase !== 'play' || p.out)) return "You can't do that right now.";
   if ('i' in a && !isInt(a.i)) return 'Unknown space.';
-  if (s.roulette && !AT_THE_WHEEL.includes(a.t)) return 'Wait for the roulette spin.';
+  if ((s.roulette || s.vote) && !AT_THE_WHEEL.includes(a.t)) return s.vote ? 'Wait for the vote.' : 'Wait for the roulette spin.';
   s.fx = [];
   return MOVES[a.t](s, p, a) || null;
 }

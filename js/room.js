@@ -1,7 +1,7 @@
 // Connects everyone who opens the same link, browser to browser.
 // One browser hosts: it runs the rules and sends the state to the others.
 // If the host disappears, the next player takes over with the last state they saw.
-import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, rouletteTimeUp } from './engine.js';
+import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, rouletteTimeUp, voteTimeUp } from './engine.js';
 import { autoMove } from './bot.js';
 import { PACE } from './board.js';
 
@@ -10,7 +10,7 @@ const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
 
 export const BID_TIME = 9000;
 // A minute to place a roulette bet; the spin's animation and result take about seven and a half seconds.
-export const BET_TIME = 60000, SPIN_TIME = 8500;
+export const BET_TIME = 60000, SPIN_TIME = 8500, VOTE_TIME = 30000;
 
 // Seats are public; the key that claims one is not. Only its hash is shared.
 export function hash(str) {
@@ -213,9 +213,13 @@ export class Room {
     if (a?.t === 'chat') {
       const text = String(a.m ?? '').trim().slice(0, 200);
       if (!text || !pl(s, id)) return;
+      // Saying "gamble" in chat calls the casino vote too, for phones with no keyboard shortcut.
+      if (/^gamble[.!]*$/i.test(text) && s.phase === 'play') { this.handle(id, { t: 'gamble' }, conn); return; }
       s.fx = [{ t: 'chat' }];
       say(s, 'chat', text, id);
     } else {
+      // The host's clock decides the five-minute wait, never the sender's.
+      if (a?.t === 'gamble') a = { t: 'gamble', now: Date.now() };
       const e = act(s, id, a);
       if (e) { conn ? conn.send(JSON.stringify({ t: 'err', m: e })) : this.on.error(e); return; }
     }
@@ -241,7 +245,7 @@ export class Room {
     if (s.phase !== 'play' || !total) { s.clock = null; this.turnKey = null; return; }
     const key = `${s.round}:${s.turn}:${s.doubles}`;
     if (key !== this.turnKey) { this.turnKey = key; this.deadline = now + total; this.paused = 0; }
-    if (s.auction || s.watching || s.roulette) this.paused ||= now;
+    if (s.auction || s.watching || s.roulette || s.vote) this.paused ||= now;
     else if (this.paused) { this.deadline += now - this.paused; this.paused = 0; }
     const left = Math.max(0, this.deadline - (this.paused || now));
     s.clock = { left, total };
@@ -273,7 +277,16 @@ export class Room {
       this.wheel = wheel;
       clearTimeout(this.croupier);
       if (s.roulette?.step === 'bet') this.croupier = setTimeout(() => { rouletteTimeUp(s); this.publish(); }, BET_TIME);
-      else if (s.roulette) this.croupier = setTimeout(() => { if (s.roulette?.step === 'spin') this.handle(s.roulette.by, { t: 'rlEnd' }); }, SPIN_TIME);
+      else if (s.roulette) this.croupier = setTimeout(() => { if (s.roulette?.step === 'spin') this.handle(s.roulette.by, { t: 'rlEnd' }); }, SPIN_TIME + (s.roulette.mode === 'casino' ? 3500 : 0));
+      // In the casino, someone who has left can't hold the table up.
+      if (s.roulette?.step === 'bet' && s.roulette.mode === 'casino' && pl(s, s.roulette.by)?.away) { clearTimeout(this.croupier); this.croupier = setTimeout(() => { rouletteTimeUp(s); this.publish(); }, 3000); }
+    }
+    // The casino vote: thirty seconds, then whoever hasn't voted counts as a no.
+    const ballot = s.vote?.k ?? null;
+    if (ballot !== this.ballot) {
+      this.ballot = ballot;
+      clearTimeout(this.teller);
+      if (s.vote) this.teller = setTimeout(() => { voteTimeUp(s); this.publish(); }, VOTE_TIME);
     }
     const next = autoMove(s, p => this.drivesItself(p), { ...this.memo });
     if (!next) return;
@@ -313,7 +326,7 @@ export class Room {
   close() {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.beat); clearTimeout(this.auto); clearTimeout(this.gavel); clearTimeout(this.bell); clearTimeout(this.croupier);
+    clearInterval(this.beat); clearTimeout(this.auto); clearTimeout(this.gavel); clearTimeout(this.bell); clearTimeout(this.croupier); clearTimeout(this.teller);
     for (const c of this.conns.keys()) if (c.open) c.send('{"t":"bye"}');
     this.peer?.destroy();
   }

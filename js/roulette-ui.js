@@ -90,19 +90,25 @@ function cells() {
 //         history: [n], view: null | { name, bet, stake: [i] } for a spectator, decide(bet, stake) -> Promise<n>,
 //         prize: in the game a win pays the debt off and leaves this much, whatever the bet (the prototype pays the odds),
 //         until: the time the bet must be placed by, onLeave(), onDone({ n, won, paid }) }
-// Returns { el, spin(n), show(bet, stake), close() }.
+// casino: true for the casino round, where there's no debt, cash can go on the table too and a win pays the odds.
+// Returns { el, spin(n), show(bet, stake, cash), close() }.
+// Cash chips: each tap puts that much of your cash on the bet.
+const CASH_CHIPS = [[10, '#E9E4DA'], [50, '#C3203A'], [100, '#1E84BF'], [500, '#2A2A30']];
+const cashInk = v => (CASH_CHIPS.findLast(([d]) => d <= v) ?? CASH_CHIPS[0])[1];
 export function roulette(opts) {
-  const spectator = !!opts.view, places = opts.places;
-  let bet = opts.view?.bet ?? null, stake = new Set(opts.view?.stake ?? []), busy = false;
-  const owe = opts.debt.amt, gap = Math.max(0, owe - opts.cash), to = esc(opts.debt.to);
+  const spectator = !!opts.view, places = opts.places, casino = !!opts.casino;
+  let bet = opts.view?.bet ?? null, stake = new Set(opts.view?.stake ?? []), cashIn = opts.view?.cash ?? 0, busy = false;
+  const debt = opts.debt ?? { to: '', amt: 0 };
+  const owe = debt.amt, gap = Math.max(0, owe - opts.cash), to = esc(debt.to);
   const who = spectator ? esc(opts.view.name) : 'You';
+  const name = casino ? 'Casino round' : 'Last-chance roulette';
   const dlg = document.createElement('dialog');
-  dlg.className = `rl${spectator ? ' rl-watching' : ''}`;
-  dlg.setAttribute('aria-label', 'Last-chance roulette');
+  dlg.className = `rl${spectator ? ' rl-watching' : ''}${casino ? ' rl-casino' : ''}`;
+  dlg.setAttribute('aria-label', name);
   dlg.innerHTML = `
   <header class="rl-top">
-    ${spectator ? '<span></span>' : `<button type="button" class="rl-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Raise the cash another way</button>`}
-    <div class="rl-title"><h2>Last-chance roulette</h2><p>${spectator ? `${who} owes ${to} ${num(owe)} and is betting places on one spin` : `You owe ${to} ${num(owe)}${opts.debt.why ? ` ${esc(opts.debt.why)}` : ''}`}<span class="rl-left"></span></p></div>
+    ${spectator ? '<span></span>' : `<button type="button" class="rl-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>${casino ? 'Sit this one out' : 'Raise the cash another way'}</button>`}
+    <div class="rl-title"><h2>${name}</h2><p>${casino ? (spectator ? `${who} is placing a bet${opts.turnNote ? ` · ${esc(opts.turnNote)}` : ''}` : `Your bet${opts.turnNote ? ` · ${esc(opts.turnNote)}` : ''}`) : spectator ? `${who} owes ${to} ${num(owe)} and is betting places on one spin` : `You owe ${to} ${num(owe)}${debt.why ? ` ${esc(debt.why)}` : ''}`}<span class="rl-left"></span></p></div>
     <div class="rl-crowd"><button type="button" class="rl-mute" aria-pressed="${!sound.on}" aria-label="Table sounds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M17 9l5 6M22 9l-5 6"/></svg></button><ul>${opts.watchers.map(w => `<li title="${esc(w.name)}">${helmet(w.color)}</li>`).join('')}</ul><span>${opts.watchers.length} watching</span></div>
   </header>
 
@@ -119,51 +125,59 @@ export function roulette(opts) {
 
   <aside class="rl-card rl-side" aria-label="At the table">
     <p class="rl-label">At the table</p>
-    <ul class="rl-people">${opts.watchers.map(w => `<li>${helmet(w.color)}<span>${esc(w.name)}</span><small>${(w.owed ?? w.name === opts.debt.to) ? `Owed ${num(owe)}` : 'Watching'}</small></li>`).join('')}</ul>
+    <ul class="rl-people">${opts.watchers.map(w => `<li>${helmet(w.color)}<span>${esc(w.name)}</span><small>${w.note ?? ((w.owed ?? w.name === debt.to) && !casino ? `Owed ${num(owe)}` : 'Watching')}</small></li>`).join('')}</ul>
   </aside>
 
   <section class="rl-table" aria-label="Bets"><div class="rl-grid" role="group" aria-label="Bets">${cells()}</div></section>
 
   <footer class="rl-tray">
     <dl class="rl-sums">
-      <div><dt>Cash</dt><dd>${num(opts.cash)}</dd></div><div><dt>${spectator ? 'Owes' : 'You owe'}</dt><dd>${num(owe)}</dd></div>
-      <div class="short"><dt>Short</dt><dd>${num(gap)}</dd></div><div class="on"><dt>On the table</dt><dd class="rl-stakev">0</dd></div>
+      ${casino ? `<div><dt>Cash</dt><dd class="rl-cashv">${num(opts.cash)}</dd></div><div class="on"><dt>On the table</dt><dd class="rl-stakev">0</dd></div><div class="short win"><dt>A win pays</dt><dd class="rl-winv">–</dd></div>`
+      : `<div><dt>Cash</dt><dd>${num(opts.cash)}</dd></div><div><dt>${spectator ? 'Owes' : 'You owe'}</dt><dd>${num(owe)}</dd></div>
+      <div class="short"><dt>Short</dt><dd>${num(gap)}</dd></div><div class="on"><dt>On the table</dt><dd class="rl-stakev">0</dd></div>`}
     </dl>
     <div class="rl-rack">
       ${spectator ? '' : `<button type="button" class="rl-mini" data-q="none" aria-label="Take every chip back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>`}
+      ${casino && !spectator ? `<div class="rl-cash" role="group" aria-label="Cash chips">${CASH_CHIPS.map(([d, c]) => `<button type="button" class="rl-cashchip" data-cash="${d}" aria-label="Bet ${d} cash"><span class="chip" style="--c:${c}"><b>${d}</b></span></button>`).join('')}</div>` : ''}
       <ul class="rl-chips" aria-label="${spectator ? `${who}'s places` : 'Your places'}">${places.map(p => `<li><button type="button" class="rl-place" data-i="${p.i}" aria-pressed="false" ${spectator ? 'disabled' : ''} aria-label="${esc(p.name)}, ${num(p.value)}${p.note ? `, ${esc(p.note)}` : ''}">
         <span class="chip" style="--c:${p.color}"><b>${short(p.value)}</b></span><span class="rl-pname">${esc(p.name)}</span></button></li>`).join('')}</ul>
-      ${spectator ? '' : `<div class="rl-quick"><button type="button" data-q="enough">Just enough</button><button type="button" data-q="all">All in</button></div>`}
+      ${spectator ? '' : `<div class="rl-quick">${casino ? '' : '<button type="button" data-q="enough">Just enough</button>'}<button type="button" data-q="all">All in</button></div>`}
     </div>
     ${spectator ? '<p class="rl-wait">Waiting for the spin</p>' : '<button type="button" class="rl-go" disabled>Spin</button>'}
   </footer>
   <div class="rl-result" hidden><div class="rl-ticket"><p class="rl-pocket"></p><h2></h2><p class="rl-detail"></p><div class="rl-acts"></div></div></div>`;
   document.body.append(dlg);
 
-  const valueOf = () => places.filter(p => stake.has(p.i)).reduce((s, p) => s + p.value, 0);
+  const valueOf = () => places.filter(p => stake.has(p.i)).reduce((s, p) => s + p.value, 0) + cashIn;
+  const winOf = (b, v) => v * (BETS[b].back - 1);
   // What a winning spin pays: the odds in the prototype, or the debt plus a fixed prize in the game.
-  const payFor = (b, v) => { const odds = payout(b, v); return opts.prize == null || odds < gap ? odds : gap + opts.prize; };
+  const payFor = (b, v) => { if (casino) return winOf(b, v); const odds = payout(b, v); return opts.prize == null || odds < gap ? odds : gap + opts.prize; };
   const grid = $('.rl-grid', dlg);
   function update() {
     const v = valueOf(), b = bet && BETS[bet], pay = b ? payFor(bet, v) : 0, odds = b ? payout(bet, v) : 0;
     dlg.querySelectorAll('.rl-place').forEach(x => x.setAttribute('aria-pressed', stake.has(+x.dataset.i)));
-    dlg.classList.toggle('rl-staked', stake.size > 0);
+    dlg.classList.toggle('rl-staked', v > 0);
     grid.querySelectorAll('.rl-cell').forEach(c => {
       const on = c.dataset.bet === bet, one = BETS[c.dataset.bet].nums;
       c.setAttribute('aria-pressed', on);
       c.classList.toggle('lit', !!b && one.length === 1 && b.nums.includes(one[0]));
       $('.rl-stack', c)?.remove();
-      if (on && v) c.insertAdjacentHTML('beforeend', `<span class="rl-stack" aria-hidden="true">${[...stake].slice(0, 3).map(i => `<span class="chip" style="--c:${places.find(p => p.i === i).color}"></span>`).join('')}<b>${short(v)}</b></span>`);
+      if (on && v) c.insertAdjacentHTML('beforeend', `<span class="rl-stack" aria-hidden="true">${stackInk().map(ink => `<span class="chip" style="--c:${ink}"></span>`).join('')}<b>${short(v)}</b></span>`);
     });
     $('.rl-bet', dlg).textContent = b ? b.name : spectator ? 'No bet yet' : 'Pick a bet';
     $('.rl-chance', dlg).textContent = b ? pct(b.chance) : '–';
     $('.rl-pays', dlg).textContent = b ? `${b.back}×` : '–';
     $('.rl-stakev', dlg).textContent = num(v);
+    if (casino) {
+      $('.rl-winv', dlg).textContent = b && v ? num(winOf(bet, v)) : '–';
+      const cv = $('.rl-cashv', dlg); if (cv) cv.textContent = num(opts.cash - cashIn);
+      dlg.querySelectorAll('.rl-cashchip').forEach(x => { x.disabled = busy || cashIn + +x.dataset.cash > opts.cash; });
+    }
     if (spectator) return;
     const go = $('.rl-go', dlg);
-    const reason = !b ? 'Tap a number or an outside bet on the table.' : !stake.size ? 'Tap your places in the tray to put them on the table.' : odds < gap ? `At ${b.back}× that stake covers ${num(odds)}, ${num(gap - odds)} short of your debt. Add a place or take a longer shot.` : '';
+    const reason = !b ? 'Tap a number or an outside bet on the table.' : casino ? (!v ? 'Tap your cash chips or places to put them on the table.' : '') : !stake.size ? 'Tap your places in the tray to put them on the table.' : odds < gap ? `At ${b.back}× that stake covers ${num(odds)}, ${num(gap - odds)} short of your debt. Add a place or take a longer shot.` : '';
     go.disabled = !!reason || busy;
-    go.textContent = reason ? 'Spin' : `Spin for ${num(pay)}`;
+    go.textContent = reason ? 'Spin' : casino ? `Spin to win ${num(pay)}` : `Spin for ${num(pay)}`;
     go.title = reason;
   }
 
@@ -179,8 +193,8 @@ export function roulette(opts) {
     dlg.querySelectorAll('[data-q]').forEach(q => q.addEventListener('click', () => {
       if (busy) return;
       const k = q.dataset.q;
-      if (k === 'all') { stake = new Set(places.map(p => p.i)); sfx.stack(places.length); }
-      if (k === 'none') { if (stake.size) sfx.undo(); stake.clear(); }
+      if (k === 'all') { stake = new Set(places.map(p => p.i)); if (casino) cashIn = opts.cash; sfx.stack(places.length + (casino ? 1 : 0)); }
+      if (k === 'none') { if (stake.size || cashIn) sfx.undo(); stake.clear(); cashIn = 0; }
       if (k === 'enough') {
         const pick = justEnough(places, bet ?? 'red', gap);
         stake = new Set(pick ?? places.map(p => p.i));
@@ -192,6 +206,11 @@ export function roulette(opts) {
       }
       update();
     }));
+    dlg.querySelector('.rl-cash')?.addEventListener('click', e => {
+      const x = e.target.closest('.rl-cashchip'); if (!x || busy || x.disabled) return;
+      cashIn += +x.dataset.cash;
+      sfx.chip(); update();
+    });
     $('.rl-back', dlg).onclick = () => { close(); opts.onLeave?.(); };
     $('.rl-go', dlg).onclick = () => go();
   }
@@ -208,7 +227,7 @@ export function roulette(opts) {
     busy = true; dlg.classList.add('rl-spinning'); update();
     if (spectator) $('.rl-wait', dlg).textContent = 'No more bets';
     if (n === undefined) {
-      try { n = await opts.decide(bet, [...stake]); }
+      try { n = await opts.decide(bet, [...stake], cashIn); }
       catch { busy = false; dlg.classList.remove('rl-spinning'); update(); return; }
     }
     clearInterval(tick); $('.rl-left', dlg).textContent = '';
@@ -241,15 +260,19 @@ export function roulette(opts) {
     (won ? sfx.win : sfx.lose)();
     box.hidden = false; box.className = `rl-result ${won ? 'won' : 'lost'}`;
     $('.rl-pocket', box).innerHTML = `<i class="${c}">${n}</i>`;
-    if (spectator) {
+    if (casino) {
+      const v = valueOf(), lost = [cashIn && `${num(cashIn)} cash`, stake.size && `${stake.size === 1 ? 'a place' : `${stake.size} places`}`].filter(Boolean).join(' and ');
+      $('h2', box).textContent = won ? `${spectator ? opts.view.name : 'You'} won ${num(paid)}` : `${spectator ? opts.view.name : 'You'} lost ${num(v)}`;
+      $('.rl-detail', box).textContent = won ? `The bank pays ${num(paid)} on ${BETS[bet].name}${stake.size ? `, and ${spectator ? 'they keep their' : 'you keep your'} places` : ''}.` : `The bank keeps ${lost}${stake.size ? `. The ${stake.size === 1 ? 'place goes' : 'places go'} back on sale` : ''}.`;
+    } else if (spectator) {
       $('h2', box).textContent = won ? `${opts.view.name} stays in` : `${opts.view.name} is out`;
-      const you = opts.debt.to === 'you', To = opts.debt.to.replace(/^./, c => c.toUpperCase());
-      $('.rl-detail', box).textContent = won ? `The bank paid ${num(paid)}, so ${opts.debt.to} ${you ? 'are' : 'is'} paid in full.` : `${To} ${you ? 'take' : 'takes'} everything they owned.`;
+      const you = debt.to === 'you', To = debt.to.replace(/^./, c => c.toUpperCase());
+      $('.rl-detail', box).textContent = won ? `The bank paid ${num(paid)}, so ${debt.to} ${you ? 'are' : 'is'} paid in full.` : `${To} ${you ? 'take' : 'takes'} everything they owned.`;
     } else {
       $('h2', box).textContent = won ? "You're still racing" : "You're out";
-      $('.rl-detail', box).textContent = won ? `The bank paid ${num(paid)}. ${opts.debt.to} gets ${num(owe)} and you're left with ${num(opts.cash + paid - owe)}.` : `${opts.debt.to} takes everything you own. Stay and watch the rest of the race.`;
+      $('.rl-detail', box).textContent = won ? `The bank paid ${num(paid)}. ${debt.to} gets ${num(owe)} and you're left with ${num(opts.cash + paid - owe)}.` : `${debt.to} takes everything you own. Stay and watch the rest of the race.`;
     }
-    $('.rl-acts', box).innerHTML = `<button type="button" class="rl-go rl-done">${won || spectator ? 'Back to the race' : 'Watch the race'}</button>`;
+    $('.rl-acts', box).innerHTML = `<button type="button" class="rl-go rl-done">${casino ? (opts.lastGo ? 'Back to the race' : 'Next player') : won || spectator ? 'Back to the race' : 'Watch the race'}</button>`;
     // The card grows out of the pocket the ball stopped in, sharpening as it arrives, and goes back the same way.
     const ticket = $('.rl-ticket', box), [px, py] = centre($(`.rl-rotor [data-n="${n}"] path`, dlg)), [tx, ty] = centre(ticket);
     let p = 0, leaving = false, motion = null;
@@ -282,7 +305,9 @@ export function roulette(opts) {
   const tick = opts.until ? setInterval(count, 1000) : 0;
   if (opts.until) count();
   // A spectator learns the bet when the wheel starts.
-  function show(b, ids) { bet = b; stake = new Set(ids); update(); }
+  function show(b, ids, cash = 0) { bet = b; stake = new Set(ids); cashIn = cash; update(); }
+  // The chips on the bet: the places' colours, then a cash chip.
+  const stackInk = () => [...[...stake].map(i => places.find(p => p.i === i).color), ...(cashIn ? [cashInk(cashIn)] : [])].slice(0, 3);
 
   // ---------- Drag chips onto the table ----------
   // Press a chip in the tray (or the stack on the table) and drag. It stays where you grabbed it, and when you let
@@ -313,8 +338,8 @@ export function roulette(opts) {
     drag.live = true;
     drag.ghost = document.createElement('div');
     drag.ghost.className = 'rl-ghost';
-    const v = places.filter(p => drag.ids.includes(p.i)).reduce((s, p) => s + p.value, 0);
-    drag.ghost.innerHTML = `${chipHTML(drag.ids)}<b>${short(v)}</b>`;
+    const v = places.filter(p => drag.ids.includes(p.i)).reduce((s, p) => s + p.value, 0) + (fromStack ? cashIn : 0);
+    drag.ghost.innerHTML = `${fromStack ? stackInk().map(ink => `<span class="chip" style="--c:${ink}"></span>`).join('') : chipHTML(drag.ids)}<b>${short(v)}</b>`;
     dlg.append(drag.ghost);
     (fromStack ? drag.src.closest('.rl-cell') : drag.src).classList.add('rl-lifted');
     dlg.classList.add('rl-dragging');
@@ -340,14 +365,15 @@ export function roulette(opts) {
     if (cell) {
       bet = cell.dataset.bet;
       d.ids.forEach(i => stake.add(i));
+      cashIn += d.cash ?? 0;
       update();
       stack = $('.rl-stack', cell);
       stack?.classList.add('rl-landing');
       sfx.stack(d.ids.length);
       to = stack ? centre($('.chip', stack)) : centre(cell);
     } else {
-      if (d.fromStack) { d.ids.forEach(i => stake.delete(i)); update(); sfx.undo(); }
-      to = centre($(`.rl-place[data-i="${d.ids[0]}"] .chip`, dlg));
+      if (d.fromStack) { d.ids.forEach(i => stake.delete(i)); cashIn = 0; update(); sfx.undo(); }
+      to = centre($(d.ids.length ? `.rl-place[data-i="${d.ids[0]}"] .chip` : '.rl-cash, .rl-chips', dlg));
     }
     // A throw lands with a little give; going back home settles without any.
     if (!(await flight(d, to, v, cell ? .8 : 1))) return;
@@ -374,9 +400,11 @@ export function roulette(opts) {
   // Grabbed mid-air: the chips come off the table and the drag carries on from exactly where they are.
   function catchFlight(d, at, e) {
     d.ids.forEach(i => stake.delete(i));
+    const cash = (d.cash ?? 0) + (d.fromStack ? cashIn : 0);
+    if (d.fromStack) cashIn = 0;
     update();
     d.ghost.style.pointerEvents = ''; d.ghost.onpointerdown = null;
-    drag = { live: true, ghost: d.ghost, ids: d.ids, fromStack: true, id: e.pointerId, ox: e.clientX - at[0], oy: e.clientY - at[1], hist: [], at, cell: null };
+    drag = { live: true, ghost: d.ghost, ids: d.ids, cash, fromStack: true, id: e.pointerId, ox: e.clientX - at[0], oy: e.clientY - at[1], hist: [], at, cell: null };
     dlg.classList.add('rl-dragging');
     try { dlg.setPointerCapture(e.pointerId); } catch { /* the drag still works without capture */ }
     place(d.ghost, at, 1.15);
