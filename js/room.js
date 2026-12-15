@@ -103,6 +103,7 @@ export class Room {
           this.heard = Date.now();
           if (m.t === 'state') { this.state = m.s; if (this.me !== m.you) { this.me = m.you; this.on.me(m.you); } this.on.state(m.s); }
           if (m.t === 'err') this.on.error(m.m);
+          if (m.t === 'prank') this.on.prank?.(m.k);
           if (m.t === 'bye') this.lostHost();
         });
         c.on('close', () => { if (!settled) fail(); else if (this.hostConn === c) this.lostHost(); });
@@ -186,6 +187,7 @@ export class Room {
         if (p && s.phase !== 'lobby') say(s, 'info', 'is back in the race.', p.id);
         this.publish();
       } else if (info && m.t === 'act') this.handle(info.id, m.a, c);
+      else if (info && m.t === 'prank') this.relay(info.id, m.to, m.k);
     });
     c.on('close', () => this.drop(c));
   }
@@ -273,7 +275,20 @@ export class Room {
     }, wait);
   }
 
+  // Pranks skip the game state: the host passes each one straight to its target.
+  relay(from, to, k) {
+    if (typeof k !== 'string') return;
+    if (from !== this.me && (to === 'all' || to === this.me)) this.on.prank?.(k);
+    const m = JSON.stringify({ t: 'prank', k });
+    for (const [c, info] of this.conns) if (c.open && info.id !== from && (to === 'all' || info.id === to)) c.send(m);
+  }
+
   // ---- Shared ----
+
+  prank(to, k) {
+    if (this.role === 'host') this.relay(this.me, to, k);
+    else if (this.role === 'guest') this.hostConn.send(JSON.stringify({ t: 'prank', to, k }));
+  }
 
   send(a) {
     if (this.role === 'host') this.handle(this.me, a);

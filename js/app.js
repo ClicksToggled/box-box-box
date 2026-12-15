@@ -4,6 +4,7 @@ import { TRACKS } from './tracks.js';
 import { Room, hash, BID_TIME } from './room.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
+import { runPrank, raceControl } from './prank.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -24,6 +25,8 @@ let bids = { tile: -1, list: [] };
 let clock = null, feedTop = 0, shownDice = '';
 let room = null, view = null, me = null, status = '', screen = '';
 let queue = [], busy = false, bidAt = 0, bidKey = '', draft = null, openTile = null;
+// Six spaces after your name when you join opens race control, which only you can see.
+let admin = keep.get('box-admin', 'sessionStorage') === '1', rc = null;
 let pick = { name: keep.get('box-name') || '', color: Number(keep.get('box-color') ?? 1) };
 const store = {
   get: () => { try { return JSON.parse(keep.get('box', 'sessionStorage')); } catch { return null; } },
@@ -61,11 +64,18 @@ function join({ solo = false, resume = null } = {}) {
         clock = s.clock && { ...s.clock, at: performance.now() };
         queue.push(s);
         run();
+        rc?.update();
       },
       me(id) { me = id; },
       status(k) { status = k; if (!view) renderWaiting(); else renderStatus(); },
       error: toast,
+      prank: runPrank,
     },
+  });
+  rc?.remove(); rc = null;
+  if (admin) rc = raceControl({
+    players: () => view?.players, me: () => me, toast,
+    send: (to, k) => (to === 'me' ? runPrank(k) : room?.prank(to, k)),
   });
   if (solo && !resume) { room.send({ t: 'addBot' }); room.send({ t: 'addBot' }); }
   if (!view) renderWaiting();
@@ -75,6 +85,7 @@ function leave() {
   room?.close();
   room = null; view = null; screen = ''; queue = [];
   keep.drop('box', 'sessionStorage');
+  rc?.remove(); rc = null; admin = false; keep.drop('box-admin', 'sessionStorage');
   dialog.close();
   renderHome();
 }
@@ -304,7 +315,7 @@ function renderHome() {
           <label title="${HELMETS[i][0]}"><input type="radio" name="color" value="${i}" aria-label="${HELMETS[i][0]}" ${i === pick.color ? 'checked' : ''}>${helmet(c)}</label>`).join('')}</div></fieldset>
         <h1>Own every<br>circuit</h1>
         <p class="lead">A property board game for two to six friends. Buy the tracks, build grandstands and charge everyone who stops.</p>
-        <div class="entry"><label for="name">Your name</label><input id="name" maxlength="14" autocomplete="nickname" required placeholder="Your name" value="${esc(pick.name)}">
+        <div class="entry"><label for="name">Your name</label><input id="name" maxlength="20" autocomplete="nickname" required placeholder="Your name" value="${esc(pick.name)}">
           ${preview ? '' : flow('Join the lobby', 'value="online"', 'main')}
           ${flow('Practise against bots', 'value="solo"')}</div>
       </form>
@@ -835,7 +846,9 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'join') {
-    pick = { name: $('#name').value.trim(), color: Number(new FormData(e.target).get('color') ?? 0) };
+    admin = / {6}$/.test($('#name').value);
+    if (admin) keep.set('box-admin', '1', 'sessionStorage'); else keep.drop('box-admin', 'sessionStorage');
+    pick = { name: $('#name').value.trim().slice(0, 14), color: Number(new FormData(e.target).get('color') ?? 0) };
     if (!pick.name) { toast('Enter your name first'); return; }
     keep.set('box-name', pick.name);
     keep.set('box-color', pick.color);
@@ -849,7 +862,7 @@ document.addEventListener('submit', e => {
 });
 dialog.addEventListener('close', () => { openTile = null; });
 addEventListener('pagehide', () => room?.close());
-addEventListener('hashchange', () => { if (room) { room.close(); room = null; } keep.drop('box', 'sessionStorage'); view = null; renderHome(); });
+addEventListener('hashchange', () => { if (room) { room.close(); room = null; } rc?.remove(); rc = null; keep.drop('box', 'sessionStorage'); view = null; renderHome(); });
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 // A refresh puts you straight back in your seat.
