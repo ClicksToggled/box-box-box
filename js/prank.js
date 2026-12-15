@@ -293,12 +293,13 @@ export function raceControl({ players, me, send, toast, cheats }) {
     const k = b.dataset.prank, def = PRANKS[k];
     const p = { k, id: Math.random().toString(36).slice(2, 10), ...(def.pick ? { arg: def.pick() } : {}) };
     // Sent to yourself, it runs here and reports straight to the mirror.
-    if (to === 'me') runPrank(p, how => report({ id: p.id, how }, me()));
-    else send(to, p);
+    // Everyone includes you: it also runs here.
+    if (to === 'me' || to === 'all') runPrank(p, how => report({ id: p.id, how }, me()));
+    if (to !== 'me') send(to, p);
     toast(`${def.name} sent to ${who}`);
     // For screens, a small window shows you what they're seeing.
-    const targets = to === 'all' ? list.filter(q => !q.bot && !q.away && q.id !== me()) : to === 'me' ? [{ id: me() }] : list.filter(q => q.id === to);
-    if (def.group === 'Screens' && targets.length) view.show(p, to === 'me' ? 'You' : to === 'all' ? (targets.length > 1 ? 'Everyone' : targets[0].name) : who, targets.map(q => q.id));
+    const targets = to === 'all' ? [{ id: me() }, ...list.filter(q => !q.bot && !q.away && q.id !== me())] : to === 'me' ? [{ id: me() }] : list.filter(q => q.id === to);
+    if (def.group === 'Screens' && targets.length) view.show(p, to === 'me' ? 'You' : to === 'all' ? 'Everyone' : who, targets.map(q => q.id));
   });
 
   let shown = '';

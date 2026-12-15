@@ -18,7 +18,7 @@ The seven ads live in `media/ads/`. Each player works through all of them in a s
 
 ## Race control's cheats
 
-Race control has two tabs. **Pranks** sends sounds and screens; a small window in the corner shows you what they're seeing. **Cheats** opens once the race starts:
+Race control has two tabs. **Pranks** sends sounds and screens; a small window in the corner shows you what they're seeing. A prank sent to Everyone reaches you too. **Cheats** opens once the race starts:
 
 - **Perks, for you only:** 20% off everything (buying, building, rent and fines), Ghost car (you never pay rent) and Toll booth (everyone pays you double rent).
 - **Money:** give any player money, burn some of theirs, pickpocket it into your own cash, or swap cash with them.
