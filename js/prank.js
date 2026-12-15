@@ -3,7 +3,7 @@
 // so the other players never see who sent it or that the panel exists.
 import { wordmark } from './logo.js';
 
-const VIDEO = 'media/let-claude-cook.mp4', AI = 'media/ai-meme.mp4', EPIC = 'media/epic-edit.mp4';
+const VIDEO = 'media/let-claude-cook.mp4', AI = 'media/ai-meme.mp4', EPIC = 'media/epic-edit.mp4', CALL = 'media/incoming-call.mp4';
 export const MEMES = [1, 2, 3, 4, 5, 6].map(n => `media/memes/meme-${n}.jpg`);
 const RADIO = 'audio/team-radio.mp3';
 const $ = (q, el = document) => el.querySelector(q);
@@ -190,6 +190,7 @@ export const PRANKS = {
   video: { group: 'Screens', name: 'Let him cook video', note: 'Pops up with sound', run: () => video(VIDEO) },
   ai: { group: 'Screens', name: 'AI meme video', note: 'Pops up with sound', run: () => video(AI) },
   epic: { group: 'Screens', name: 'Epic edit video', note: '20 seconds of battle', run: () => video(EPIC) },
+  call: { group: 'Screens', name: 'Incoming call video', note: 'Six seconds, with sound', run: () => video(CALL) },
   loading: { group: 'Screens', name: 'Fake update', note: 'Stuck at 99% for a while', run: loading },
   offline: { group: 'Screens', name: 'No connection', note: '12 seconds offline', run: offline },
   crash: { group: 'Screens', name: 'Fake crash', note: 'Until they press restart', run: crash },

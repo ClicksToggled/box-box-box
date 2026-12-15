@@ -1,24 +1,32 @@
 // Sponsor ads: watch one to the end and the sponsor pays for your push out of the gravel.
-// To add your own, put the MP4 files in media/ads/ and raise the count below.
-// Each player sees every ad once, in random order, before any of them comes round again.
+// To add your own, put the MP4 in media/ads/ and add its name to the list.
+// Each player works through every ad once, in a shuffled order, before any comes round again.
 import { framed, closeLayer, level } from './prank.js';
 
-export const ADS = Array.from({ length: 6 }, (_, i) => `media/ads/ad-${i + 1}.mp4`);
+export const ADS = ['netanyahu-edit', 'adapt-or-die', 'small-streamer', 'jolly-individual', 'scooter-order', 'unathletic-bro', 'doomsday']
+  .map(name => `media/ads/${name}.mp4`);
 
-// The ads this browser has already shown, kept between visits.
-const SEEN = 'box-ads-seen';
+// This browser's shuffled round of ads still to show, and the ones shown most recently, kept between visits.
+const DECK = 'box-ads-deck', RECENT = 'box-ads-recent';
+const read = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* still plays */ } };
+function shuffle(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 function nextAd() {
-  let seen = [];
-  try { seen = JSON.parse(localStorage.getItem(SEEN)) || []; } catch { /* start fresh */ }
-  seen = seen.filter(src => ADS.includes(src));
-  let left = ADS.filter(src => !seen.includes(src));
-  if (!left.length) {
-    // All seen: start a new round, but never open it with the ad that just played.
-    left = ADS.length > 1 ? ADS.filter(src => src !== seen.at(-1)) : ADS;
-    seen = [];
+  const recent = read(RECENT);
+  let deck = read(DECK).filter(src => ADS.includes(src));
+  if (!deck.length) {
+    // A new round. The ads seen most recently go to the back, so a repeat is always at least half a round away.
+    const late = recent.slice(-Math.floor(ADS.length / 2));
+    const fresh = shuffle(ADS);
+    deck = [...fresh.filter(src => !late.includes(src)), ...fresh.filter(src => late.includes(src))];
   }
-  const src = left[Math.floor(Math.random() * left.length)];
-  try { localStorage.setItem(SEEN, JSON.stringify([...seen, src])); } catch { /* still plays */ }
+  const src = deck.shift();
+  write(DECK, deck);
+  write(RECENT, [...recent, src].slice(-ADS.length));
   return src;
 }
 
