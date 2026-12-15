@@ -14,7 +14,7 @@ Open the link, type your name and choose **Join the lobby**. The first person in
 
 A player stuck in the gravel can press **Watch an ad**. A random video from `media/ads/` plays full screen with no skip, the turn clock waits, and when it ends the sponsor pays for a free push out.
 
-The ads are `media/ads/ad-1.mp4` to `ad-7.mp4`. To add more, put the MP4 files in `media/ads/` and list them in `js/ads.js`. Race control's **Random meme** shows one of the pictures in `media/memes/` until the player gives it a thumbs up.
+The ads are `media/ads/ad-1.mp4` to `ad-8.mp4`, and each player sees all of them once before any repeats. To add more, put the next numbered MP4 in `media/ads/` and raise the count in `js/ads.js`. Race control's **Random meme** shows one of the pictures in `media/memes/` until the player gives it a thumbs up.
 
 ## Put it online with GitHub Pages
 
