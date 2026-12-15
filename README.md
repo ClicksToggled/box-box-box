@@ -10,6 +10,12 @@ There is no server to run. Players' browsers connect directly to each other.
 
 Open the link, type your name and choose **Join the lobby**. The first person in is the leader and starts the race for everyone.
 
+## Sponsor ads in the gravel trap
+
+A player stuck in the gravel can press **Watch an ad**. A random video from `media/ads/` plays full screen with no skip, the turn clock waits, and when it ends the sponsor pays for a free push out.
+
+To use your own ads, put the MP4 files in `media/ads/` and list each one in `js/ads.js`. `pitlane-jackpot.mp4` is a 30-second stand-in.
+
 ## Put it online with GitHub Pages
 
 1. Create a repository on GitHub and push these files to its `main` branch.

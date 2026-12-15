@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const modules = ['board', 'engine', 'bot', 'room', 'tracks', 'icons', 'lid', 'teams', 'logo', 'prank', 'art', 'app'].map(name => {
+const modules = ['board', 'engine', 'bot', 'room', 'tracks', 'icons', 'lid', 'teams', 'logo', 'prank', 'ads', 'art', 'app'].map(name => {
   const names = [];
   const code = read(`js/${name}.js`)
     .replace(/^import (\{[^}]+\}) from '\.\/(\w+)\.js';/gm, 'const $1 = M.$2;')

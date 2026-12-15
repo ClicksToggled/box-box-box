@@ -152,7 +152,7 @@ const rest = s => { s.step = s.again ? 'roll' : 'end'; };
 
 function nextTurn(s) {
   if (s.phase !== 'play') return;
-  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null;
+  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null; s.watching = null;
   do {
     s.turn++;
     if (s.turn >= s.players.length) {
@@ -334,6 +334,19 @@ const MOVES = {
     if (!p.gravel || !p.tows) return 'You have no tow pass to use.';
     p.gravel = 0; p.tows--;
     say(s, 'good', 'uses a tow pass and rejoins the track.', p.id);
+  },
+  // Watching a sponsor's ad pays for a free push out of the gravel. The turn clock waits while it plays.
+  adStart(s, p) {
+    const e = blocked(s, p, 'roll'); if (e) return e;
+    if (!p.gravel) return "You're not in the gravel.";
+    s.watching = p.id;
+  },
+  adDone(s, p, a) {
+    if (s.watching !== p.id) return "The ad didn't count. Try again.";
+    s.watching = null;
+    if (a.skip) return;
+    p.gravel = 0;
+    say(s, 'good', 'watches an ad and the sponsor pays for a push out of the gravel.', p.id);
   },
   buy(s, p) {
     const e = blocked(s, p, 'buy'); if (e) return e;

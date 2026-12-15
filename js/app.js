@@ -5,6 +5,7 @@ import { Room, hash, BID_TIME } from './room.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
 import { runPrank, raceControl } from './prank.js';
+import { playAd } from './ads.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -580,8 +581,8 @@ function renderPanel() {
       head = s.again ? 'Doubles! Roll again' : 'Your turn';
       if (p.gravel) {
         head = 'Stuck in the gravel';
-        body = `<p>Roll a double to get out. ${p.gravel === 1 ? `Otherwise you pay ${GRAVEL_FEE} after this roll.` : `${p.gravel} tries left.`}</p>`;
-        acts = (p.tows ? btn('tow', 'Use tow pass') : btn('marshals', `Pay ${GRAVEL_FEE}`, false, p.cash < GRAVEL_FEE)) + btn('roll', 'Try a roll', true, false, icon.dice);
+        body = `<p>Roll a double, or watch a sponsor's ad for a free push. ${p.gravel === 1 ? `Otherwise you pay ${GRAVEL_FEE} after this roll.` : `${p.gravel} tries left.`}</p>`;
+        acts = (p.tows ? btn('tow', 'Use tow pass') : btn('marshals', `Pay ${GRAVEL_FEE}`, false, p.cash < GRAVEL_FEE)) + btn('ad', 'Watch an ad') + btn('roll', 'Try a roll', true, false, icon.dice);
       } else acts = btn('roll', 'Roll dice', true, false, icon.dice);
     } else { head = 'Your turn'; body = '<p>Build, trade or end your turn.</p>'; acts = btn('end', 'End turn', true); }
   } else {
@@ -806,6 +807,7 @@ document.addEventListener('click', e => {
   if (!b || b.disabled) return;
   const d = b.dataset;
   if (d.do) DO[d.do]();
+  else if (d.act === 'ad') { send({ t: 'adStart' }); playAd(ok => send({ t: 'adDone', skip: !ok })); }
   else if (d.act === 'bust?') confirmBox('Give up and leave the game to the others?', 'Give up', () => send({ t: 'bust' }));
   else if (d.act) {
     if (busy && !view?.auction && screen === 'game') return;

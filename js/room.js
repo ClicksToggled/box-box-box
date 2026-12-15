@@ -237,7 +237,7 @@ export class Room {
     if (s.phase !== 'play' || !total) { s.clock = null; this.turnKey = null; return; }
     const key = `${s.round}:${s.turn}:${s.doubles}`;
     if (key !== this.turnKey) { this.turnKey = key; this.deadline = now + total; this.paused = 0; }
-    if (s.auction) this.paused ||= now;
+    if (s.auction || s.watching) this.paused ||= now;
     else if (this.paused) { this.deadline += now - this.paused; this.paused = 0; }
     const left = Math.max(0, this.deadline - (this.paused || now));
     s.clock = { left, total };
