@@ -12,6 +12,24 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const $ = (q, el) => el.querySelector(q);
 const pct = x => `${(x * 100).toFixed(1).replace('.0', '')}%`;
 
+// A spring with Apple's two dials: damping ratio (1 settles without overshoot, lower bounces) and response, roughly
+// how many seconds it takes to get there. It starts from the current value and speed, so it can be stopped and
+// restarted at any moment without a jump. done resolves true when it settles, false if stopped.
+function spring(x, to, v, { damping = 1, response = .35 } = {}, set) {
+  const k = (2 * Math.PI / response) ** 2, c = (4 * Math.PI * damping) / response;
+  let raf = 0, last = performance.now(), finish;
+  const done = new Promise(res => { finish = res; });
+  const step = now => {
+    let dt = Math.min(.05, (now - last) / 1000); last = now;
+    const n = Math.max(1, Math.ceil(dt / .004)); dt /= n;
+    for (let i = 0; i < n; i++) { v += (-k * (x - to) - c * v) * dt; x += v * dt; }
+    if (Math.abs(x - to) < .1 && Math.abs(v) < 1) { set(to); finish(true); return; }
+    set(x); raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return { done, stop() { cancelAnimationFrame(raf); finish(false); } };
+}
+
 // ---------- The wheel: polished wooden bowl, painted pockets, brass turret ----------
 const C = 210, STEP = 360 / 37;
 const pt = (r, a) => { const t = (a * Math.PI) / 180; return [C + r * Math.sin(t), C - r * Math.cos(t)].map(v => v.toFixed(2)); };
@@ -232,8 +250,26 @@ export function roulette(opts) {
       $('.rl-detail', box).textContent = won ? `The bank paid ${num(paid)}. ${opts.debt.to} gets ${num(owe)} and you're left with ${num(opts.cash + paid - owe)}.` : `${opts.debt.to} takes everything you own. Stay and watch the rest of the race.`;
     }
     $('.rl-acts', box).innerHTML = `<button type="button" class="rl-go rl-done">${won || spectator ? 'Back to the race' : 'Watch the race'}</button>`;
+    // The card grows out of the pocket the ball stopped in, sharpening as it arrives, and goes back the same way.
+    const ticket = $('.rl-ticket', box), [px, py] = centre($(`.rl-rotor [data-n="${n}"] path`, dlg)), [tx, ty] = centre(ticket);
+    let p = 0, leaving = false, motion = null;
+    const paint = () => {
+      const k = Math.min(1, Math.max(0, p));
+      ticket.style.transform = `translate(${(px - tx) * (1 - k)}px, ${(py - ty) * (1 - k)}px) scale(${.08 + .92 * p})`;
+      ticket.style.filter = k < .999 ? `blur(${(1 - k) * 14}px)` : '';
+      ticket.style.opacity = Math.min(1, k * 2.2);
+      box.style.setProperty('--k', k);
+    };
+    const to = (end, response) => { motion?.stop(); if (still) { p = end; paint(); return Promise.resolve(true); } motion = spring(p, end, 0, { response }, v => { p = v; paint(); }); return motion.done; };
+    paint();
+    to(1, .45);
     $('.rl-done', box).focus();
-    $('.rl-done', box).onclick = () => { close(); opts.onDone?.({ n, won, paid }); };
+    $('.rl-done', box).onclick = async () => {
+      if (leaving) return;
+      leaving = true;
+      await to(0, .35);
+      close(); opts.onDone?.({ n, won, paid });
+    };
     busy = false;
   }
 
@@ -249,16 +285,27 @@ export function roulette(opts) {
   function show(b, ids) { bet = b; stake = new Set(ids); update(); }
 
   // ---------- Drag chips onto the table ----------
-  // Press a chip in the tray (or the stack on the table) and drag: the bet goes where you let go, and
-  // the chips glide into place on that spot. Let go anywhere else and they go back. A tap still toggles.
+  // Press a chip in the tray (or the stack on the table) and drag. It stays where you grabbed it, and when you let
+  // go your speed carries on into a spring. A flick is projected forward, so throwing toward a bet lands on it.
+  // A chip still in flight can be caught again. A tap still toggles.
   let drag = null, quiet = 0;
   const chipHTML = ids => ids.slice(0, 3).map(i => `<span class="chip" style="--c:${places.find(p => p.i === i).color}"></span>`).join('');
   const centre = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-  const fly = (ghost, from, to, ms, ease) => ghost.animate([
-    { transform: `translate(${from[0]}px, ${from[1]}px) translate(-50%, -50%) scale(1.15)` },
-    { transform: `translate(${to[0]}px, ${to[1]}px) translate(-50%, -50%) scale(1)` },
-  ], { duration: still ? 1 : ms, easing: ease, fill: 'forwards' }).finished;
+  const place = (g, [x, y], k) => { g.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${k})`; };
   const over = (x, y) => document.elementFromPoint(x, y)?.closest('.rl-cell');
+  // Apple's momentum projection: where a flick would come to rest.
+  const project = v => (v / 1000) * .99 / (1 - .99);
+  function velocity(hist) {
+    if (hist.length < 2 || performance.now() - hist.at(-1).t > 80) return [0, 0];
+    const a = hist[0], b = hist.at(-1), dt = (b.t - a.t) / 1000 || 1;
+    return [(b.x - a.x) / dt, (b.y - a.y) / dt];
+  }
+  // The bet a flick is heading for, if it's fast enough to mean it.
+  function thrownAt([x, y], [vx, vy]) {
+    if (Math.hypot(vx, vy) < 300) return null;
+    const px = Math.min(innerWidth - 2, Math.max(2, x + project(vx))), py = Math.min(innerHeight - 2, Math.max(2, y + project(vy)));
+    return over(px, py);
+  }
   function startDrag(e) {
     const fromStack = drag.src.classList.contains('rl-stack');
     drag.ids = fromStack ? [...stake] : [+drag.src.dataset.i];
@@ -275,40 +322,73 @@ export function roulette(opts) {
     sfx.lift();
   }
   function moveDrag(e) {
-    drag.at = [e.clientX, e.clientY];
-    drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%) scale(1.15)`;
-    const c = over(e.clientX, e.clientY);
+    const now = performance.now();
+    drag.at = [e.clientX - drag.ox, e.clientY - drag.oy];
+    drag.hist.push({ x: drag.at[0], y: drag.at[1], t: now });
+    while (drag.hist.length > 2 && now - drag.hist[0].t > 100) drag.hist.shift();
+    place(drag.ghost, drag.at, 1.15);
+    const c = over(...drag.at);
     if (c !== drag.cell) { drag.cell?.classList.remove('rl-drop'); c?.classList.add('rl-drop'); drag.cell = c; }
   }
-  async function endDrag() {
+  async function endDrag(cancelled = false) {
     const d = drag; drag = null; quiet = Date.now() + 350;
     d.cell?.classList.remove('rl-drop');
     dlg.querySelectorAll('.rl-lifted').forEach(x => x.classList.remove('rl-lifted'));
     dlg.classList.remove('rl-dragging');
-    if (d.cell) {
-      bet = d.cell.dataset.bet;
+    const v = cancelled ? [0, 0] : velocity(d.hist), cell = cancelled ? null : d.cell || thrownAt(d.at, v);
+    let to, stack = null;
+    if (cell) {
+      bet = cell.dataset.bet;
       d.ids.forEach(i => stake.add(i));
       update();
-      const stack = $('.rl-stack', d.cell);
+      stack = $('.rl-stack', cell);
       stack?.classList.add('rl-landing');
       sfx.stack(d.ids.length);
-      await fly(d.ghost, d.at, stack ? centre($('.chip', stack)) : centre(d.cell), 280, 'cubic-bezier(.3, 1.45, .5, 1)');
-      stack?.classList.remove('rl-landing');
-    } else if (d.fromStack) {
-      d.ids.forEach(i => stake.delete(i));
-      update();
-      sfx.undo();
-      await fly(d.ghost, d.at, centre($(`.rl-place[data-i="${d.ids[0]}"] .chip`, dlg)), 320, 'cubic-bezier(.2, .8, .3, 1)');
+      to = stack ? centre($('.chip', stack)) : centre(cell);
     } else {
-      await fly(d.ghost, d.at, centre($('.chip', d.src)), 300, 'cubic-bezier(.2, .8, .3, 1)');
+      if (d.fromStack) { d.ids.forEach(i => stake.delete(i)); update(); sfx.undo(); }
+      to = centre($(`.rl-place[data-i="${d.ids[0]}"] .chip`, dlg));
     }
+    // A throw lands with a little give; going back home settles without any.
+    if (!(await flight(d, to, v, cell ? .8 : 1))) return;
+    stack?.classList.remove('rl-landing');
     d.ghost.remove();
+  }
+  // Flies the ghost home on two springs, x and y, starting at the finger's speed. Resolves false if it was caught.
+  function flight(d, to, [vx, vy], damping) {
+    const at = { x: d.at[0], y: d.at[1], k: 1.15 }, paint = () => place(d.ghost, [at.x, at.y], at.k);
+    if (still) { at.x = to[0]; at.y = to[1]; at.k = 1; paint(); return Promise.resolve(true); }
+    const sx = spring(at.x, to[0], vx, { damping }, x => { at.x = x; paint(); });
+    const sy = spring(at.y, to[1], vy, { damping }, y => { at.y = y; paint(); });
+    const sk = spring(1.15, 1, 0, { response: .3 }, k => { at.k = k; paint(); });
+    let caught = false;
+    d.ghost.style.pointerEvents = 'auto';
+    d.ghost.onpointerdown = e => {
+      if (busy || e.button > 0 || drag) return;
+      caught = true; sx.stop(); sy.stop(); sk.stop();
+      e.stopPropagation(); e.preventDefault();
+      catchFlight(d, [at.x, at.y], e);
+    };
+    return Promise.all([sx.done, sy.done]).then(r => { if (!caught) { d.ghost.style.pointerEvents = ''; d.ghost.onpointerdown = null; } return !caught && r.every(Boolean); });
+  }
+  // Grabbed mid-air: the chips come off the table and the drag carries on from exactly where they are.
+  function catchFlight(d, at, e) {
+    d.ids.forEach(i => stake.delete(i));
+    update();
+    d.ghost.style.pointerEvents = ''; d.ghost.onpointerdown = null;
+    drag = { live: true, ghost: d.ghost, ids: d.ids, fromStack: true, id: e.pointerId, ox: e.clientX - at[0], oy: e.clientY - at[1], hist: [], at, cell: null };
+    dlg.classList.add('rl-dragging');
+    try { dlg.setPointerCapture(e.pointerId); } catch { /* the drag still works without capture */ }
+    place(d.ghost, at, 1.15);
+    sfx.lift();
   }
   if (!spectator) {
     dlg.addEventListener('pointerdown', e => {
       if (busy || e.button > 0 || drag) return;
       const src = e.target.closest('.rl-place, .rl-stack');
-      if (src) drag = { src, x: e.clientX, y: e.clientY, id: e.pointerId, live: false };
+      if (!src) return;
+      const [cx, cy] = centre($('.chip', src));
+      drag = { src, x: e.clientX, y: e.clientY, id: e.pointerId, live: false, ox: e.clientX - cx, oy: e.clientY - cy, hist: [] };
     });
     dlg.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -317,7 +397,7 @@ export function roulette(opts) {
       moveDrag(e);
     });
     dlg.addEventListener('pointerup', e => { if (drag?.live && e.pointerId === drag.id) endDrag(); else drag = null; });
-    dlg.addEventListener('pointercancel', () => { if (drag?.live) { drag.cell = null; endDrag(); } else drag = null; });
+    dlg.addEventListener('pointercancel', () => { if (drag?.live) { drag.cell = null; endDrag(true); } else drag = null; });
   }
 
   update();

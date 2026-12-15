@@ -41,12 +41,15 @@
 .rl-crowd .helmet { width: 32px; height: 32px; }
 
 /* Side cards */
-.rl-card { align-self: center; min-height: 176px; align-content: start; align-content: start; display: grid; gap: 12px; padding: 18px; border-radius: 18px; background: rgb(23 22 27 / .82); box-shadow: inset 0 0 0 1px var(--line), 0 20px 50px rgb(0 0 0 / .4); backdrop-filter: blur(14px); }
+.rl-card { align-self: center; min-height: 176px; align-content: start; align-content: start; display: grid; gap: 12px; padding: 18px; border-radius: 18px; background: rgb(23 22 27 / .5); backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 0 0 1px rgb(255 255 255 / .07), 0 20px 50px rgb(0 0 0 / .4); backdrop-filter: blur(14px); }
 .rl-bet-card { grid-area: bet; } .rl-side { grid-area: side; }
 .rl-label { font-size: 12px; font-weight: 500; color: var(--faint); }
 .rl-bet { margin-top: -8px; font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.05; font-variation-settings: 'wdth' 85; }
 .rl-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.rl-pills p { display: grid; padding: 9px 12px; border-radius: 12px; background: var(--panel-2); }
+.rl-pills p { display: grid; padding: 9px 12px; border-radius: 12px; background: rgb(255 255 255 / .07); }
+/* Small text on glass gets a touch more weight and brightness so it stays readable as the waves pass behind. */
+.rl-card .rl-label { color: #B8B3BE; font-weight: 600; letter-spacing: .01em; } .rl-card .rl-pills span { color: #C9C4CF; font-weight: 500; }
+@media (prefers-reduced-transparency: reduce) { .rl-card { background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; } .rl-pills p { background: var(--panel-2); } }
 .rl-pills span { font-size: 12px; color: var(--soft); } .rl-pills b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rl-people { display: grid; gap: 8px; margin-bottom: 4px; }
 .rl-people li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
@@ -112,7 +115,7 @@
 .rl-rack { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
 .rl-chips { min-width: 0; display: flex; gap: 6px; overflow-x: auto; padding: 14px 6px 2px; scrollbar-width: none; }
 .rl-place { touch-action: pan-x; cursor: grab; user-select: none; -webkit-user-select: none; display: grid; justify-items: center; gap: 6px; width: 74px; border: 0; padding: 0; background: none; }
-.rl-place .chip { transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), opacity .2s, filter .2s, box-shadow .25s; }
+.rl-place .chip { transition: transform .22s cubic-bezier(.2, .8, .3, 1), opacity .2s, filter .2s, box-shadow .25s; }
 .rl-place:hover .chip { transform: translateY(-3px); }
 .rl-place:active .chip { transform: scale(.94); }
 .rl-place[aria-pressed=true] .chip { transform: translateY(-10px) scale(1.1); box-shadow: inset 0 0 0 calc(var(--s) * .05) color-mix(in srgb, var(--c) 70%, #000), 0 0 0 3px #fff, 0 14px 22px rgb(0 0 0 / .6); }
@@ -148,9 +151,8 @@
 .rl-cell.rl-drop { filter: brightness(1.2); box-shadow: inset 0 0 0 2px #fff; z-index: 2; }
 
 /* Result */
-.rl-result { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: rgb(6 5 8 / .6); backdrop-filter: blur(4px); animation: rl-in .3s ease; }
-.rl-ticket { width: min(420px, 100%); display: grid; justify-items: center; gap: 10px; padding: 30px 28px 24px; border-radius: 22px; text-align: center; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 30px 80px rgb(0 0 0 / .6); animation: rl-up .45s cubic-bezier(.2, 1.2, .4, 1); }
-@keyframes rl-up { from { transform: translateY(30px) scale(.96); opacity: 0; } }
+.rl-result { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: rgb(6 5 8 / calc(.6 * var(--k, 1))); backdrop-filter: blur(calc(4px * var(--k, 1))); }
+.rl-ticket { width: min(420px, 100%); display: grid; justify-items: center; gap: 10px; padding: 30px 28px 24px; border-radius: 22px; text-align: center; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 30px 80px rgb(0 0 0 / .6); }
 .rl-pocket i { display: grid; place-items: center; width: 74px; height: 64px; border-radius: 14px; font: 600 34px var(--face); }
 .rl-pocket .red { background: var(--red); } .rl-pocket .black { background: var(--black); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); } .rl-pocket .green { background: var(--zero); }
 .rl-ticket h2 { margin: 6px 0 4px; font-size: 32px; font-weight: 600; letter-spacing: -.02em; font-variation-settings: 'wdth' 88; }
