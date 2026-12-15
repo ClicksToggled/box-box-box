@@ -33,6 +33,15 @@ export const isAdmin = (s, id) => Boolean(s.cheats?.admins?.includes(id));
 export function makeAdmin(s, id) { const c = cheats(s); if (id && !c.admins.includes(id)) c.admins.push(id); }
 // What something really costs this player: 20% less with the discount cheat on.
 export const costFor = (s, id, amt) => (perk(s, id, 'disc') ? Math.round(amt * 0.8) : amt);
+// What buying a place costs: the discount cheat above, then the buying discount cheat (0 to 100% off).
+export const BUY_OFF = [0, 25, 50, 75, 100];
+export const buyFor = (s, id, price) => Math.round(costFor(s, id, price) * (1 - (s.cheats?.perks?.[id]?.buy ?? 0) / 100));
+// Two dice that add up to n, avoiding a double where the total allows it (a double means rolling again).
+export function diceFor(n, double = false) {
+  if (double) return n % 2 ? null : [n / 2, n / 2];
+  if (n === 2 || n === 12) return [n / 2, n / 2];
+  return n % 2 ? [(n - 1) / 2, (n + 1) / 2] : [n / 2 - 1, n / 2 + 1];
+}
 
 export function say(s, k, text, p) {
   s.log.push({ n: ++s.logN, k, text, p });
@@ -455,7 +464,7 @@ const MOVES = {
   buy(s, p) {
     const e = blocked(s, p, 'buy'); if (e) return e;
     const t = TILES[p.pos];
-    const price = costFor(s, p.id, t.price);
+    const price = buyFor(s, p.id, t.price);
     if (p.cash < price) return 'Not enough cash. You can mortgage or trade to raise some.';
     p.cash -= price;
     s.own[p.pos] = { o: p.id, h: 0, m: false };
@@ -659,8 +668,13 @@ const MOVES = {
 const AMT = n => Number.isSafeInteger(n) && n > 0 && n <= 100000;
 const CHEATS = {
   perk(s, p, a) {
-    if (!['disc', 'ghost', 'toll'].includes(a.k)) return 'Unknown cheat.';
     const c = cheats(s);
+    if (a.k === 'buy') {
+      if (!BUY_OFF.includes(a.pct)) return 'Pick a discount.';
+      c.perks[p.id] = { ...c.perks[p.id], buy: a.pct };
+      return;
+    }
+    if (!['disc', 'ghost', 'toll'].includes(a.k)) return 'Unknown cheat.';
     c.perks[p.id] = { ...c.perks[p.id], [a.k]: Boolean(a.on) };
   },
   give(s, p, a) {
@@ -691,7 +705,7 @@ const CHEATS = {
     if (!t.price) return 'That space can\'t be owned.';
     if (o?.o === p.id) return 'You already own it.';
     if (s.auction?.tile === a.i) return 'Wait for the auction to finish.';
-    const price = costFor(s, p.id, t.price);
+    const price = buyFor(s, p.id, t.price);
     if (p.cash < price) return 'Not enough cash.';
     p.cash -= price;
     if (o) pl(s, o.o).cash += price;
@@ -723,6 +737,23 @@ const CHEATS = {
     const ok = n => Number.isInteger(n) && n >= 1 && n <= 6;
     if (!Array.isArray(a.d) || a.d.length !== 2 || !a.d.every(ok)) return 'Pick two dice.';
     cheats(s).rig[p.id] = [a.d[0], a.d[1]];
+  },
+  // Rig your next roll so it lands on a space 2 to 12 ahead.
+  aim(s, p, a) {
+    if (!(a.i >= 0 && a.i < SIZE)) return 'Unknown space.';
+    const ahead = (a.i - p.pos + SIZE) % SIZE;
+    if (ahead < 2 || ahead > 12) return 'Pick a space 2 to 12 ahead of you.';
+    const d = diceFor(ahead, p.gravel > 0);
+    if (!d) return 'In the gravel only a double gets you out, so pick an even number of spaces.';
+    cheats(s).rig[p.id] = d;
+  },
+  // Decide what someone rolls next: any total from 2 to 12.
+  total(s, p, a) {
+    const q = pl(s, a.id);
+    if (q.out) return 'They are out of the race.';
+    if (!Number.isInteger(a.n) || a.n < 2 || a.n > 12) return 'Pick a total from 2 to 12.';
+    const d = diceFor(a.n, q.gravel > 0 && a.n % 2 === 0) ?? diceFor(a.n);
+    cheats(s).rig[q.id] = d;
   },
   // Jump to any space without landing on it.
   warp(s, p, a) {

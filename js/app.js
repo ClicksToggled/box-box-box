@@ -1,5 +1,5 @@
 import { TILES, GROUPS, SIZE, WEATHER, COLORS, HELMETS, MAX_PLAYERS, TYRE_RENT, PACE, inGroup } from './board.js';
-import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, cantGamble, owedBy, stakeValue, RL_PRIZE, votesNeeded, voters, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
+import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, buyFor, cantGamble, owedBy, stakeValue, RL_PRIZE, votesNeeded, voters, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
 import { TRACKS } from './tracks.js';
 import { Room, hash, BID_TIME, BET_TIME, VOTE_TIME } from './room.js';
 import { roulette as openWheel } from './roulette-ui.js';
@@ -674,7 +674,7 @@ function renderPanel() {
     }
   } else if (mine && p) {
     if (s.step === 'buy') {
-      const price = costFor(s, me, t.price), short = price - p.cash;
+      const price = buyFor(s, me, t.price), short = price - p.cash;
       head = lotName(c.pos);
       body = `<p>${short > 0 ? `You're ${num(short)} short. Mortgage or trade to raise it, or ${s.settings.auctions ? 'send it to auction' : 'leave it'}.` : t.g ? `${GROUPS[t.g].name}. Base rent ${t.rent[0]}.` : t.type === 'tyres' ? `Rent ${TYRE_RENT.slice(1).join(', ')} as you own more depots.` : 'Rent is 5 times the dice, or 12 times with both.'}</p>`;
       acts = btn('skip', s.settings.auctions ? 'Auction' : 'Leave it', false, false, s.settings.auctions ? icon.gavel : '') + btn('buy', `Buy for ${num(price)}`, true, short > 0, icon.coins);
