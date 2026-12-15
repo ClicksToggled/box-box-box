@@ -3,7 +3,7 @@
 // so the other players never see who sent it or that the panel exists.
 import { wordmark } from './logo.js';
 
-const VIDEO = 'media/let-claude-cook.mp4';
+const VIDEO = 'media/let-claude-cook.mp4', AI = 'media/ai-meme.mp4';
 export const MEMES = [1, 2, 3, 4, 5, 6].map(n => `media/memes/meme-${n}.jpg`);
 const RADIO = 'audio/team-radio.mp3';
 const $ = (q, el = document) => el.querySelector(q);
@@ -11,16 +11,22 @@ const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- Sounds ----------
-// Pranks play at their own level, even when the game itself is muted.
-let ac, out;
+// Every prank sound and video follows the player's own volume slider, on the same curve as the game's sounds.
+// The videos were all evened out to the same loudness, so none is louder than another. Sound off means silent.
+export function level() {
+  let on = true, vol = 80;
+  try { on = localStorage.getItem('box-sound') !== 'off'; vol = Number(localStorage.getItem('box-volume') ?? 80); } catch { /* defaults */ }
+  return on ? (Math.min(100, Math.max(0, vol || 0)) / 100) ** 2 : 0;
+}
+let ac, out, gain;
 function audio() {
   if (!ac) {
     ac = new AudioContext();
     out = ac.createDynamicsCompressor();
-    const g = ac.createGain();
-    g.gain.value = 0.55;
-    out.connect(g).connect(ac.destination);
+    gain = ac.createGain();
+    out.connect(gain).connect(ac.destination);
   }
+  gain.gain.value = 0.7 * level();
   ac.resume();
   return ac;
 }
@@ -40,7 +46,7 @@ function tones(notes, type, vol = 0.3) {
     o.start(t); o.stop(t + len + 0.02);
   }
 }
-const clip = src => { const el = new Audio(src); el.volume = 0.9; el.play().catch(() => {}); };
+const clip = src => { const el = new Audio(src); el.volume = level(); el.play().catch(() => {}); };
 
 const horn = () => {
   const blasts = [[0, 0.26], [0.34, 0.26], [0.68, 0.26], [1.02, 1.1]];
@@ -162,9 +168,10 @@ function meme() {
   setTimeout(() => b.focus({ preventScroll: true }), 50);
 }
 
-function video() {
-  const el = framed('video', 'Now playing', `<video src="${VIDEO}" playsinline preload="auto"></video>`);
+function video(src = VIDEO) {
+  const el = framed('video', 'Now playing', `<video src="${src}" playsinline preload="auto"></video>`);
   const v = $('video', el);
+  v.volume = level();
   const done = () => end('video', el);
   v.onended = () => setTimeout(done, 250);
   v.onerror = done;
@@ -180,7 +187,8 @@ export const PRANKS = {
   radio: { group: 'Sounds', name: 'Team radio', note: 'The box box clip', run: () => clip(RADIO) },
   cook: { group: 'Sounds', name: 'Let him cook', note: 'Just the audio', run: () => clip(VIDEO) },
   meme: { group: 'Screens', name: 'Random meme', note: 'Until they give it a thumbs up', run: meme },
-  video: { group: 'Screens', name: 'Let him cook video', note: 'Pops up with sound', run: video },
+  video: { group: 'Screens', name: 'Let him cook video', note: 'Pops up with sound', run: () => video(VIDEO) },
+  ai: { group: 'Screens', name: 'AI meme video', note: 'Pops up with sound', run: () => video(AI) },
   loading: { group: 'Screens', name: 'Fake update', note: 'Stuck at 99% for a while', run: loading },
   offline: { group: 'Screens', name: 'No connection', note: '12 seconds offline', run: offline },
   crash: { group: 'Screens', name: 'Fake crash', note: 'Until they press restart', run: crash },

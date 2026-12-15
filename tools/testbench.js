@@ -42,7 +42,12 @@ $('#acts').onclick = e => {
   draw();
 };
 $('#reset').onclick = () => { stuck = true; left = 75; draw(); say('Back in the gravel.'); };
-draw();`;
+draw();
+// The same volume setting the game keeps. Every prank sound, video and ad follows it.
+const vol = $('#tvol'), shown = () => { $('#tvoln').textContent = vol.value + '%'; };
+let saved = 80; try { saved = Number(localStorage.getItem('box-volume') ?? 80); } catch {}
+vol.value = saved; shown();
+vol.oninput = () => { try { localStorage.setItem('box-volume', vol.value); localStorage.setItem('box-sound', vol.value > 0 ? 'on' : 'off'); } catch {} shown(); };`;
 
 const html = `<!DOCTYPE html>
 <html lang="en">
@@ -69,6 +74,9 @@ body { min-height: 100dvh; background: radial-gradient(70% 60% at 20% 0%, #3a0a1
 .turn .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
 .cashline { margin-top: 12px; font-size: 14px; color: var(--muted); } .cashline b { color: var(--text); }
 #log { margin-top: 14px; display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+
+.tvol { display: flex; align-items: center; gap: 12px; margin-top: 18px; font-weight: 600; }
+.tvol input { width: 200px; padding: 0; min-height: 0; accent-color: var(--red); } .tvol b { font-variant-numeric: tabular-nums; min-width: 4ch; }
 @media (max-width: 820px) { .cols2 { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -77,6 +85,7 @@ body { min-height: 100dvh; background: radial-gradient(70% 60% at 20% 0%, #3a0a1
   <strong class="logo" role="img" aria-label="Box Box Box"></strong>
   <h1>Test bench</h1>
   <p>Try every prank and the gravel-trap ad on your own screen. In the real game, race control sends these to the player you choose.</p>
+  <label class="tvol">Your volume <input type="range" id="tvol" min="0" max="100" step="5"> <b id="tvoln"></b></label>
   <div class="cols2">
     <section class="card"><h2>Race control</h2><p>Each button plays the prank here, as your target would see it.</p><div id="pranks"></div></section>
     <section class="card"><h2>Gravel trap</h2><p>A pretend turn. The clock pauses while the ad plays.</p>
