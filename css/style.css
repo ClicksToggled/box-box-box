@@ -583,3 +583,25 @@ tr.now { background: var(--white); color: #101012; }
 .pk-close:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 640px) { .prank.pk-blur { padding: 12px; } }
 .pk-video .pk-media video, .pk-adbreak .pk-media video { width: min(680px, 100%); }
+
+/* Race control's mirror: what your target is seeing, shrunk into the bottom-right corner */
+.rc-mirror { --w: 320px; position: fixed; right: 16px; bottom: 16px; z-index: 900; width: var(--w); padding: 10px; border-radius: 16px; background: rgb(11 10 16 / .94); box-shadow: 0 0 0 1px var(--line), 0 0 0 4px rgb(225 6 20 / .25), 0 24px 60px rgb(0 0 0 / .55); backdrop-filter: blur(12px); animation: rc-in .22s cubic-bezier(.2, .8, .3, 1); }
+.rc-mirror header { display: flex; align-items: center; gap: 8px; padding: 0 0 8px 4px; }
+.rc-mirror header div { display: grid; min-width: 0; flex: 1; }
+.rc-mirror header b { font-size: 13px; line-height: 1.25; }
+.rc-m-state { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.rc-mirror:not(.over) .rc-m-state { color: var(--good); }
+.rc-mirror.over .pk-live { background: var(--muted); box-shadow: none; }
+.rc-mirror .pk-live { flex: none; animation: blink 1.4s ease-in-out infinite; } .rc-mirror.over .pk-live { animation: none; }
+.rc-m-x { flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%; color: var(--text); background: rgb(255 255 255 / .08); cursor: pointer; }
+.rc-m-x:hover { background: rgb(255 255 255 / .16); }
+.rc-m-view { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; }
+/* The stage is a 1280 x 800 screen scaled down. Its transform makes the screens' fixed layers fill it, not the page. */
+.rc-m-stage { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; contain: strict; }
+.rc-m-game { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 40px; padding: 80px; background: radial-gradient(70% 70% at 30% 20%, #4a0d18, #0b0a10 70%); }
+.rc-m-game span { border-radius: 24px; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .08); }
+.rc-m-host { position: absolute; inset: 0; }
+.rc-m-stage .prank { position: absolute; }
+.rc-m-stage .pk-frame { --tall: 700px; }
+.rc-m-stage .pk-win { font-size: 64px; }
+@media (max-width: 640px) { .rc-mirror { --w: 220px; right: 8px; bottom: 64px; } }

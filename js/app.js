@@ -70,13 +70,17 @@ function join({ solo = false, resume = null } = {}) {
       me(id) { me = id; },
       status(k) { status = k; if (!view) renderWaiting(); else renderStatus(); },
       error: toast,
-      prank: runPrank,
+      // A prank for you, or (in race control) news that your target closed one.
+      prank(p, from) {
+        if (p?.k === 'done') rc?.report(p, from);
+        else runPrank(p, how => { if (from) room?.prank(from, { k: 'done', id: p.id, how }); });
+      },
     },
   });
   rc?.remove(); rc = null;
   if (admin) rc = raceControl({
     players: () => view?.players, me: () => me, toast,
-    send: (to, k) => (to === 'me' ? runPrank(k) : room?.prank(to, k)),
+    send: (to, p) => (to === 'me' ? runPrank(p) : room?.prank(to, p)),
   });
   if (solo && !resume) { room.send({ t: 'addBot' }); room.send({ t: 'addBot' }); }
   if (!view) renderWaiting();

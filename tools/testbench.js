@@ -18,7 +18,15 @@ $('.logo').innerHTML = wordmark();
 const groups = [...new Set(Object.values(PRANKS).map(p => p.group))];
 $('#pranks').innerHTML = groups.map(g => \`<h3>\${g}</h3><div class="rc-grid">\${Object.entries(PRANKS).filter(([, p]) => p.group === g)
   .map(([k, p]) => \`<button type="button" data-prank="\${k}"><b>\${p.name}</b><span>\${p.note}</span></button>\`).join('')}</div>\`).join('');
-$('#pranks').onclick = e => { const b = e.target.closest('[data-prank]'); if (b) runPrank(b.dataset.prank); };
+// Screens also open race control's mirror window, the same one the admin sees in a real game.
+const view = M.prank.mirror();
+$('#pranks').onclick = e => {
+  const b = e.target.closest('[data-prank]');
+  if (!b) return;
+  const k = b.dataset.prank, def = PRANKS[k], p = { k, id: Math.random().toString(36).slice(2, 10), ...(def.pick ? { arg: def.pick() } : {}) };
+  if (def.group === 'Screens') view.show(p, 'You', ['me']);
+  runPrank(p, how => view.report(p.id, 'You', how, 'me'));
+};
 
 // A pretend turn in the gravel, with the same buttons and clock rules as the game.
 let cash = 1500, stuck = true, left = 75, paused = false;
