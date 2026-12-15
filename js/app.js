@@ -420,7 +420,7 @@ function buildBoard() {
       }).join('')}
       <div id="helmets"></div>
     </div><div class="over"><div id="card" role="status" aria-live="polite"></div></div><div id="lights" hidden><p>Get ready</p><div>${'<i><b></b><b></b></i>'.repeat(5)}</div></div><section id="panel" aria-label="Current turn"><div id="clock" role="timer"></div><div id="dice" class="dice" role="img">${dicePair}</div><div id="prompt" aria-live="polite"></div><ol id="feed" tabindex="0" aria-label="What has happened"></ol></section></div>
-    <aside><section id="seats"></section><section id="offers"></section><section id="places"></section>
+    <aside data-tab="seats"><nav class="tabs" role="tablist" aria-label="Race info"><button type="button" role="tab" data-tab="seats" aria-selected="true">Standings</button><button type="button" role="tab" data-tab="places" aria-selected="false">Your places</button><button type="button" role="tab" data-tab="talk" aria-selected="false">Chat</button></nav><section id="seats"></section><section id="offers"></section><section id="places"></section>
       <section class="talk"><h3>Chat</h3><div id="log" tabindex="0" aria-label="Chat messages"></div>
       <form id="chat"><input maxlength="200" aria-label="Message" placeholder="Say something" autocomplete="off"><button class="iconbtn" aria-label="Send">${icon.send}</button></form></section></aside>
   </div>`;
@@ -782,8 +782,19 @@ function renderPlaces() {
   paint($('#places'), `<h3>Your places</h3>${own.length ? `<div class="chips">${own.map(i => chip(s, i, `data-tile="${i}"`)).join('')}</div>` : '<p class="fine">Nothing yet. Land on an unowned place to buy it.</p>'}${p.tows ? `<p class="fine">Tow passes: ${p.tows}</p>` : ''}`);
 }
 
+// On a phone the standings, places and chat share one space under the board, one tab at a time.
+let chatSeen = -1;
+document.addEventListener('click', e => {
+  const t = e.target.closest('.tabs [data-tab]'); if (!t) return;
+  const aside = t.closest('aside'); aside.dataset.tab = t.dataset.tab;
+  aside.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b === t));
+  if (t.dataset.tab === 'talk') { t.classList.remove('new'); const log = $('#log'); log.scrollTop = log.scrollHeight; }
+});
 function renderLog(atEnd) {
   const el = $('#log'), s = view;
+  const said = s.log.filter(l => l.k === 'chat').length, tab = $('aside .tabs [data-tab=talk]');
+  if (tab && chatSeen >= 0 && said > chatSeen && $('aside').dataset.tab !== 'talk') tab.classList.add('new');
+  chatSeen = said;
   paint(el, s.log.filter(l => l.k === 'chat').map(l => {
     const p = pl(s, l.p);
     return `<p><b style="--c:${COLORS[p?.color ?? 0]}">${esc(p?.name ?? 'Rookie')}</b> ${esc(l.text)}</p>`;
