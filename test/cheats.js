@@ -62,3 +62,18 @@ assert.deepEqual(diceFor(8, true), [4, 4]); assert.equal(diceFor(7, true), null)
   assert.equal(s.own[i].o, ana.id); assert.equal(ana.cash, cash + (ana.pos < (i - 12) ? 0 : 0), 'free');
 }
 console.log('Cheats: land on, exact roll and buying discount all work.');
+
+// Land on, for another player: rig their next roll onto one of your places in reach.
+{
+  const { s, ana, bo } = game();
+  bo.pos = 3; const target = (bo.pos + 6) % SIZE;
+  s.own[target] = { o: ana.id, h: 0, m: false };
+  assert.equal(cheat(s, ana, { c: 'aim', i: target, id: bo.id }), null);
+  assert.equal(s.cheats.rig[bo.id][0] + s.cheats.rig[bo.id][1], 6);
+  assert.match(cheat(s, ana, { c: 'aim', i: (bo.pos + 20) % SIZE, id: bo.id }), /2 to 12 ahead of Bo/);
+  assert(cheat(s, bo, { c: 'aim', i: target, id: ana.id }), 'only the admin');
+  s.turn = s.players.indexOf(bo);
+  act(s, bo.id, { t: 'roll' });
+  assert.equal(bo.pos, target, 'Bo lands on Ana\'s place');
+}
+console.log('Cheats: land on works for other players too.');

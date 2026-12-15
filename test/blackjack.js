@@ -1,6 +1,6 @@
 // Blackjack in the gravel: totals, the dealer's rule, and what a win or a loss does to the turn.
 import assert from 'node:assert/strict';
-import { newGame, addPlayer, act, handValue, BJ_GAP } from '../js/engine.js';
+import { newGame, addPlayer, act, handValue, BJ_GAP, makeAdmin } from '../js/engine.js';
 
 assert.equal(handValue(['As', 'Kd']), 21);
 assert.equal(handValue(['As', 'As', '9c']), 21);
@@ -48,7 +48,7 @@ assert.ok(wins > 900 && losses > 1200 && ties > 50, `wins ${wins} losses ${losse
 }
 // Not in the gravel, no table.
 { const { s, p } = table(); p.gravel = 0; assert.equal(act(s, p.id, { t: 'bjStart' }), "You're not in the gravel."); }
-// Cash table: typed BLACKJACK, once every five minutes per player, never blocking the gravel hand.
+// Cash table: typed BLACKJACK, once every thirty seconds per player, never blocking the gravel hand.
 {
   const T = 1_000_000;
   const { s, p, q } = table(); p.gravel = 0;
@@ -69,15 +69,38 @@ assert.ok(wins > 900 && losses > 1200 && ties > 50, `wins ${wins} losses ${losse
   }
   assert.ok(lost);
   assert.equal(act(s, q.id, { t: 'bjEnd' }), null); assert.equal(s.bj, null);
-  // Five-minute wait for the cash table.
-  assert.match(act(s, q.id, { t: 'bjCash', now: T + 60_000 }), /opens again for you in 4 minutes/);
-  // ...but the gravel hand is still there for the same player, a minute later.
+  // Thirty-second wait for the cash table.
+  assert.match(act(s, q.id, { t: 'bjCash', now: T + 10_000 }), /opens again for you in 20 seconds/);
+  // ...but the gravel hand is still there for the same player, seconds later.
   s.turn = s.players.indexOf(q); s.step = 'roll'; q.gravel = 3;
   assert.equal(act(s, q.id, { t: 'bjStart' }), null, 'gravel blackjack ignores the cash-table wait');
   while (s.bj.step === 'play') act(s, q.id, { t: 'bjStand' });
   act(s, q.id, { t: 'bjEnd' });
-  assert.equal(act(s, q.id, { t: 'bjCash', now: T + BJ_GAP }), null, 'open again after five minutes');
+  assert.equal(act(s, q.id, { t: 'bjCash', now: T + BJ_GAP }), null, 'open again after thirty seconds');
   // Leaving while choosing a bet costs nothing.
   const cash = q.cash; assert.equal(act(s, q.id, { t: 'bjEnd' }), null); assert.equal(q.cash, cash); assert.equal(s.bj, null);
 }
-console.log(`Blackjack: ${wins} wins, ${losses} losses (${ties} ties to the dealer) in 3000 hands; the rules hold. Cash table, its five-minute wait and the gravel exception work.`);
+// The six-space admin's blackjack luck: never bust, never beaten, in both kinds of hand. Others play it straight.
+{
+  let wins = 0;
+  for (let i = 0; i < 400; i++) {
+    const { s, p, q } = table(); p.gravel = 0;
+    makeAdmin(s, q.id);
+    assert.equal(act(s, q.id, { t: 'cheat', c: 'perk', k: 'bj', on: true }), null);
+    // The same switch for a player who isn't an admin does nothing.
+    assert.equal(act(s, p.id, { t: 'cheat', c: 'perk', k: 'bj', on: true }), 'Unknown move.');
+    act(s, q.id, { t: 'bjCash', now: 1 }); act(s, q.id, { t: 'bjBet', amt: 50 });
+    // Hit until 21 or five cards, a hand that would normally bust.
+    while (s.bj.step === 'play' && s.bj.me.length < 5) act(s, q.id, { t: 'bjHit' });
+    if (s.bj.step === 'play') act(s, q.id, { t: 'bjStand' });
+    assert.ok(handValue(s.bj.me) <= 21, 'never busts'); assert.equal(s.bj.result, 'win'); wins++;
+  }
+  // Gravel hand too, standing on whatever was dealt.
+  for (let i = 0; i < 200; i++) {
+    const { s, p } = table(); makeAdmin(s, p.id); act(s, p.id, { t: 'cheat', c: 'perk', k: 'bj', on: true });
+    act(s, p.id, { t: 'bjStart' }); if (s.bj.step === 'play') act(s, p.id, { t: 'bjStand' });
+    assert.equal(s.bj.result, 'win');
+  }
+  assert.equal(wins, 400);
+}
+console.log(`Blackjack: ${wins} wins, ${losses} losses (${ties} ties to the dealer) in 3000 hands; the rules hold. Cash table, its thirty-second wait and the gravel exception work.`);

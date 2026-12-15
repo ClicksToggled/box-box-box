@@ -253,7 +253,7 @@ export function raceControl({ players, me, send, toast, cheats }) {
   box.setAttribute('aria-label', 'Race control');
   const groups = [...new Set(Object.values(PRANKS).map(p => p.group))];
   box.innerHTML = `<header><div><h2>Race control</h2><p>Only you can see this panel</p></div><button type="button" class="rc-close" aria-label="Close race control">✕</button></header>
-    ${cheats ? `<div class="rc-tabs" role="tablist" aria-label="Race control"><button type="button" role="tab" id="rc-t-pranks" aria-controls="rc-p-pranks" aria-selected="true">Pranks</button><button type="button" role="tab" id="rc-t-cheats" aria-controls="rc-p-cheats" aria-selected="false" tabindex="-1">Cheats</button></div>` : ''}
+    ${cheats ? `<div class="rc-tabs" role="tablist" aria-label="Race control"><button type="button" role="tab" id="rc-t-cheats" aria-controls="rc-p-cheats" aria-selected="true">Cheats</button><button type="button" role="tab" id="rc-t-pranks" aria-controls="rc-p-pranks" aria-selected="false" tabindex="-1">Pranks</button></div>` : ''}
     <div class="rc-pane" id="rc-p-pranks" role="tabpanel" aria-labelledby="rc-t-pranks">
     <fieldset class="rc-to"><legend>Send to</legend><div class="rc-chips rc-send"></div></fieldset>
     ${groups.map(g => `<h3>${g}</h3><div class="rc-grid">${Object.entries(PRANKS).filter(([, p]) => p.group === g)
@@ -270,6 +270,8 @@ export function raceControl({ players, me, send, toast, cheats }) {
       cheats.update();
     };
     tabs.forEach(t => { t.onclick = () => pick(t); });
+    // The full admin's panel opens on Cheats, dice first.
+    pick(tabs[0]);
     $('.rc-tabs', box).addEventListener('keydown', e => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       const t = tabs[(tabs.indexOf(document.activeElement) + 1) % 2];

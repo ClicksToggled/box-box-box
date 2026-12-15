@@ -12,6 +12,10 @@ const PERKS = [
   ['ghost', 'Ghost car', 'You never pay rent'],
   ['toll', 'Toll booth', 'Everyone pays you double rent'],
 ];
+const LUCK = [
+  ['rl', 'Roulette always wins', 'The ball lands on your bet'],
+  ['bj', 'Blackjack always wins', 'You never bust and the dealer never beats you'],
+];
 const pips = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const die = n => `<i class="ch-die" aria-hidden="true">${Array.from({ length: 9 }, (_, k) => `<b${pips[n].includes(k) ? ' class="on"' : ''}></b>`).join('')}</i>`;
 
@@ -24,12 +28,29 @@ export function cheatPane({ state, me, cheat }) {
   el.className = 'ch';
   el.innerHTML = `<p class="ch-wait">Cheats unlock when the race starts.</p>
     <div class="ch-body">
+      <fieldset class="rc-to"><legend>Player</legend><div class="rc-chips ch-who"></div></fieldset>
+
+      <h3><label for="ch-aim">Land on</label></h3>
+      <select id="ch-aim" class="ch-select"></select>
+      <button type="button" data-c="aim" class="ch-rigbtn ch-wide"><b class="ch-aimb">Rig my roll to land here</b><span class="ch-aimn">Pick a space ahead</span></button>
+
+      <h3>Exact roll</h3>
+      <div class="rc-chips ch-tot">${Array.from({ length: 11 }, (_, k) => k + 2).map(n => `<label><input type="radio" name="ch-tot" value="${n}" ${n === 7 ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
+      <button type="button" data-c="total" class="ch-rigbtn ch-wide"><b class="ch-totb">Make you roll 7</b><span>On the next roll</span></button>
+
+      <h3>Dice</h3>
+      <div class="ch-rig">
+        <div class="ch-dice">${[0, 1].map(k => `<button type="button" class="ch-dbtn" data-die="${k}" aria-label="Die ${k + 1}"></button>`).join('')}</div>
+        <button type="button" data-c="rig" class="ch-rigbtn"><b>Rig my next roll</b><span class="ch-sum">Tap a die to change it</span></button>
+      </div>
+
+      <h3>Tables</h3>
+      <div class="ch-perks">${LUCK.map(([k, t, n]) => `<label class="ch-switch"><span><b>${t}</b><small>${n}</small></span><input type="checkbox" role="switch" data-perk="${k}"><i aria-hidden="true"></i></label>`).join('')}</div>
+
       <h3>Your perks</h3>
       <p class="ch-sub">Buying discount</p>
       <div class="rc-chips ch-off">${BUY_OFF.map(v => `<label><input type="radio" name="ch-off" value="${v}" ${v ? '' : 'checked'}><span>${v === 0 ? 'Off' : v === 100 ? 'Free' : `${v}% off`}</span></label>`).join('')}</div>
       <div class="ch-perks">${PERKS.map(([k, t, n]) => `<label class="ch-switch"><span><b>${t}</b><small>${n}</small></span><input type="checkbox" role="switch" data-perk="${k}"><i aria-hidden="true"></i></label>`).join('')}</div>
-
-      <fieldset class="rc-to"><legend>Player</legend><div class="rc-chips ch-who"></div></fieldset>
 
       <h3>Money</h3>
       <div class="rc-chips ch-amts">${AMOUNTS.map(a => `<label><input type="radio" name="ch-amt" value="${a}" ${a === amt ? 'checked' : ''}><span>${num(a)}</span></label>`).join('')}</div>
@@ -49,19 +70,7 @@ export function cheatPane({ state, me, cheat }) {
         <button type="button" data-c="warp"><b>Teleport here</b><span>Your car, no landing</span></button>
       </div>
 
-      <h3><label for="ch-aim">Land on</label></h3>
-      <select id="ch-aim" class="ch-select"></select>
-      <button type="button" data-c="aim" class="ch-rigbtn ch-wide"><b>Rig my roll to land here</b><span class="ch-aimn">Pick a space ahead</span></button>
-
-      <h3>Exact roll</h3>
-      <div class="rc-chips ch-tot">${Array.from({ length: 11 }, (_, k) => k + 2).map(n => `<label><input type="radio" name="ch-tot" value="${n}" ${n === 7 ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-      <button type="button" data-c="total" class="ch-rigbtn ch-wide"><b class="ch-totb">Make you roll 7</b><span>On the next roll</span></button>
-
       <h3>Race</h3>
-      <div class="ch-rig">
-        <div class="ch-dice">${[0, 1].map(k => `<button type="button" class="ch-dbtn" data-die="${k}" aria-label="Die ${k + 1}"></button>`).join('')}</div>
-        <button type="button" data-c="rig" class="ch-rigbtn"><b>Rig my next roll</b><span class="ch-sum">Tap a die to change it</span></button>
-      </div>
       <div class="ch-row">
         <button type="button" data-c="gravel"><b>Into the gravel</b><span class="ch-pn">The player</span></button>
         <button type="button" data-c="free"><b>Free push</b><span>Out of the gravel</span></button>
@@ -97,7 +106,7 @@ export function cheatPane({ state, me, cheat }) {
     const a = {
       give: { id: who, amt }, take: { id: who, amt }, steal: { c: 'take', id: who, amt, keep: true }, swap: { id: who },
       grab: { i: place }, hand: { i: place, to: who }, stand: { i: place }, warp: { i: place },
-      rig: { d: [...dice] }, aim: { i: aim }, total: { id: who, n: tot }, gravel: { id: who }, free: { id: who }, tow: { id: who }, pot: {},
+      rig: { d: [...dice] }, aim: { i: aim, id: who }, total: { id: who, n: tot }, gravel: { id: who }, free: { id: who }, tow: { id: who }, pot: {},
     }[c];
     cheat({ c, ...a });
     b.classList.remove('done'); void b.offsetWidth; b.classList.add('done');
@@ -135,21 +144,30 @@ export function cheatPane({ state, me, cheat }) {
     $('.ch-pn', el).textContent = `Send ${name(who)}`;
     $('.ch-pot', el).textContent = g.pot ? `${num(g.pot)} into your cash` : 'The pot is empty';
     // Land on: the eleven spaces a roll can reach, with what's there.
-    const pos = live.find(p => p.id === my)?.pos ?? 0, stuck = live.find(p => p.id === my)?.gravel > 0;
+    const tgt = live.find(p => p.id === who) ?? live.find(p => p.id === my), forMe = tgt?.id === my;
+    const pos = tgt?.pos ?? 0, stuck = tgt?.gravel > 0;
     const reach = Array.from({ length: 11 }, (_, k) => { const i = (pos + k + 2) % SIZE; return { i, n: k + 2 }; }).filter(r => !stuck || r.n % 2 === 0);
     const mineIn = gname => PLACES.filter(t => t.g === gname && owner(t.i) === my).length;
     const tag = r => { const t = TILES[r.i], o = owner(r.i);
       return `+${r.n} · ${esc(t.name)}${t.price ? ` · ${o ? (o === my ? 'yours' : esc(name(o))) : `for sale ${num(t.price)}`}` : ''}${t.g && !o && mineIn(t.g) ? ' · completes your set' : ''}`; };
     const aimHtml = reach.map(r => `<option value="${r.i}">${tag(r)}</option>`).join('');
     const asel = $('#ch-aim', el);
-    if (asel.dataset.h !== aimHtml) {
+    if (asel.dataset.h !== aimHtml || asel.dataset.who !== who) {
       asel.innerHTML = aimHtml; asel.dataset.h = aimHtml;
-      // Start on a place for sale that helps a set you've begun, else any place for sale.
-      if (!reach.some(r => r.i === aim)) aim = (reach.find(r => TILES[r.i].g && !owner(r.i) && mineIn(TILES[r.i].g)) ?? reach.find(r => TILES[r.i].price && !owner(r.i)) ?? reach[0])?.i ?? null;
+      // For you: a place for sale that helps a set you've begun, else any place for sale.
+      // For someone else: one of your places in their reach, so they pay you rent.
+      if (!reach.some(r => r.i === aim) || asel.dataset.who !== who) {
+        const best = forMe
+          ? reach.find(r => TILES[r.i].g && !owner(r.i) && mineIn(TILES[r.i].g)) ?? reach.find(r => TILES[r.i].price && !owner(r.i))
+          : reach.find(r => owner(r.i) === my);
+        aim = (best ?? reach[0])?.i ?? null;
+      }
+      asel.dataset.who = who;
     }
     if (aim != null) asel.value = String(aim);
     const ar = reach.find(r => r.i === aim);
-    $('.ch-aimn', el).textContent = ar ? `You'll roll ${ar.n}${stuck ? ', a double out of the gravel' : ''}` : 'Nothing in reach';
+    $('.ch-aimb', el).textContent = forMe ? 'Rig my roll to land here' : `Make ${name(who)} land here`;
+    $('.ch-aimn', el).textContent = ar ? `${forMe ? "You'll" : `${name(who)} will`} roll ${ar.n}${stuck ? ', a double out of the gravel' : ''}${!forMe && owner(ar.i) === my ? ' and pay you rent' : ''}` : 'Nothing in reach';
     $('.ch-totb', el).textContent = `Make ${name(who)} roll ${tot}`;
     if (Date.now() - flippedOff.at > 2500) el.querySelectorAll('[name=ch-off]').forEach(i => { i.checked = Number(i.value) === buyOff; });
     const me_ = who === my, q = live.find(p => p.id === who);

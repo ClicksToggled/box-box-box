@@ -381,9 +381,33 @@ export function handValue(cards) {
   while (n > 21 && aces--) n -= 10;
   return n;
 }
+// The six-space admin's luck switches: the ball finds their bet, and the cards find them a win.
+const lucky = (s, id, k) => Boolean(isAdmin(s, id) && s.cheats?.perks?.[id]?.[k]);
+function ballFor(s, id, bet) {
+  const good = lucky(s, id, 'rl') ? ORDER.filter(n => wins(bet, n)) : [];
+  return good.length ? good[rnd(good.length)] : ORDER[rnd(ORDER.length)];
+}
+// A card for a hit that never busts a lucky hand.
+function hitFor(s, p, hand) {
+  if (!lucky(s, p.id, 'bj')) return deal();
+  for (let i = 0; i < 200; i++) { const c = deal(); if (handValue([...hand, c]) <= 21) return c; }
+  return 'A' + 'shdc'[rnd(4)];
+}
+// The dealer's draw for a lucky hand: redeal it until it busts or falls short.
+function dealerFor(s, p, mine) {
+  const b = s.bj, up = b.dealer.slice(0, 1);
+  for (let i = 0; i < 500; i++) {
+    const d = [...up];
+    while (handValue(d) < 17 || d.length < 2) d.push(deal());
+    const n = handValue(d);
+    if (mine <= 21 && (n > 21 || n < mine)) return d;
+  }
+  return [...up, 'Ks', 'Qh', 'Jd'];
+}
 function bjFinish(s, p) {
   const b = s.bj, mine = handValue(b.me);
   // The dealer only plays when there's something to beat, and stands on any 17.
+  if (mine <= 21 && lucky(s, p.id, 'bj')) b.dealer = dealerFor(s, p, mine);
   if (mine <= 21) while (handValue(b.dealer) < 17) b.dealer.push(deal());
   if (b.dealer.length < 2) b.dealer.push(deal());
   const theirs = handValue(b.dealer);
@@ -397,9 +421,9 @@ function bjFinish(s, p) {
   b.wins = (b.wins || 0) + (b.result === 'win' ? 1 : 0);
   say(s, b.result === 'win' ? 'good' : 'bad', b.result === 'win' ? `wins ${b.paid} at blackjack${natural ? ' with a natural 21' : ''}.` : `loses ${b.bet} at blackjack.`, p.id);
 }
-// A cash table, opened by typing BLACKJACK. Once every five minutes for each player, by the host's clock. It never
+// A cash table, opened by typing BLACKJACK. Once every thirty seconds for each player, by the host's clock. It never
 // limits the gravel hand or the debt roulette, which are always there when you need them.
-export const BJ_GAP = 5 * 60 * 1000;
+export const BJ_GAP = 30 * 1000;
 function cantCashTable(s, p, now) {
   if (s.phase !== 'play' || p.out) return "You can't do that right now.";
   if (s.bj || s.roulette || s.vote || s.watching) return 'Wait for the table that is open to finish.';
@@ -407,7 +431,7 @@ function cantCashTable(s, p, now) {
   if (s.auction) return 'Wait for the auction to finish.';
   if (p.cash < BJ_MIN) return `You need at least ${BJ_MIN} cash to sit down.`;
   const at = s.bjAt?.[p.id];
-  if (at && now - at < BJ_GAP) { const m = Math.ceil((BJ_GAP - (now - at)) / 60000); return `Blackjack opens again for you in ${m} minute${m > 1 ? 's' : ''}.`; }
+  if (at && now - at < BJ_GAP) { const n = Math.ceil((BJ_GAP - (now - at)) / 1000); return `Blackjack opens again for you in ${n} second${n > 1 ? 's' : ''}.`; }
   return null;
 }
 export const BJ_MIN = 10;
@@ -513,7 +537,7 @@ const MOVES = {
   },
   bjHit(s, p) {
     if (s.bj?.id !== p.id || s.bj.step !== 'play') return "You're not at the table.";
-    s.bj.me.push(deal());
+    s.bj.me.push(hitFor(s, p, s.bj.me));
     if (handValue(s.bj.me) >= 21) bjFinish(s, p);
   },
   bjStand(s, p) {
@@ -709,14 +733,14 @@ const MOVES = {
       if (!isInt(cash) || cash > p.cash) return "You don't have that much cash.";
       if (!Array.isArray(st) || st.length > SIZE || new Set(st).size !== st.length || !st.every(i => isInt(i) && ownerOf(s, i) === p.id)) return 'Put your own places on the table.';
       if (!cash && !st.length) return 'Put some chips on the table first.';
-      Object.assign(r, { step: 'spin', bet: a.bet, stake: [...st], cash, n: ORDER[rnd(ORDER.length)] });
+      Object.assign(r, { step: 'spin', bet: a.bet, stake: [...st], cash, n: ballFor(s, p.id, a.bet) });
       s.fx.push({ t: 'spin' });
       return;
     }
     if (!Array.isArray(st) || !st.length || st.length > SIZE || new Set(st).size !== st.length || !st.every(i => isInt(i) && ownerOf(s, i) === p.id)) return 'Put your own places on the table.';
     const value = st.reduce((sum, i) => sum + stakeValue(s, i), 0);
     if (payout(a.bet, value) < owedBy(s, p.id) - p.cash) return "That stake doesn't cover your debt on this bet.";
-    Object.assign(r, { step: 'spin', bet: a.bet, stake: [...st], n: ORDER[rnd(ORDER.length)] });
+    Object.assign(r, { step: 'spin', bet: a.bet, stake: [...st], n: ballFor(s, p.id, a.bet) });
     p.spun = true;
     s.fx.push({ t: 'spin' });
   },
@@ -773,7 +797,7 @@ const CHEATS = {
       c.perks[p.id] = { ...c.perks[p.id], buy: a.pct };
       return;
     }
-    if (!['disc', 'ghost', 'toll'].includes(a.k)) return 'Unknown cheat.';
+    if (!['disc', 'ghost', 'toll', 'rl', 'bj'].includes(a.k)) return 'Unknown cheat.';
     c.perks[p.id] = { ...c.perks[p.id], [a.k]: Boolean(a.on) };
   },
   give(s, p, a) {
@@ -837,14 +861,16 @@ const CHEATS = {
     if (!Array.isArray(a.d) || a.d.length !== 2 || !a.d.every(ok)) return 'Pick two dice.';
     cheats(s).rig[p.id] = [a.d[0], a.d[1]];
   },
-  // Rig your next roll so it lands on a space 2 to 12 ahead.
+  // Rig someone's next roll (yours unless a.id names another player) so it lands on a space 2 to 12 ahead of them.
   aim(s, p, a) {
+    const q = a.id ? pl(s, a.id) : p;
+    if (q.out) return 'They are out of the race.';
     if (!(a.i >= 0 && a.i < SIZE)) return 'Unknown space.';
-    const ahead = (a.i - p.pos + SIZE) % SIZE;
-    if (ahead < 2 || ahead > 12) return 'Pick a space 2 to 12 ahead of you.';
-    const d = diceFor(ahead, p.gravel > 0);
-    if (!d) return 'In the gravel only a double gets you out, so pick an even number of spaces.';
-    cheats(s).rig[p.id] = d;
+    const ahead = (a.i - q.pos + SIZE) % SIZE;
+    if (ahead < 2 || ahead > 12) return `Pick a space 2 to 12 ahead of ${q === p ? 'you' : q.name}.`;
+    const d = diceFor(ahead, q.gravel > 0);
+    if (!d) return 'In the gravel only a double gets them out, so pick an even number of spaces.';
+    cheats(s).rig[q.id] = d;
   },
   // Decide what someone rolls next: any total from 2 to 12.
   total(s, p, a) {

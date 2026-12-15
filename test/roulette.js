@@ -1,6 +1,6 @@
 // The last-chance roulette's fairness rules, one by one.
 import assert from 'node:assert/strict';
-import { newGame, addPlayer, act, pl, tilesOf, cantGamble, rouletteTimeUp, voteTimeUp, CASINO_GAP, RL_PRIZE } from '../js/engine.js';
+import { newGame, addPlayer, act, pl, tilesOf, cantGamble, rouletteTimeUp, voteTimeUp, CASINO_GAP, RL_PRIZE, makeAdmin } from '../js/engine.js';
 import { autoMove } from '../js/bot.js';
 import { TILES } from '../js/board.js';
 import { BETS, ORDER } from '../js/roulette.js';
@@ -246,3 +246,23 @@ function casino() {
 }
 
 console.log('Roulette: every fairness rule holds.');
+
+// The six-space admin's roulette luck: the ball always finds their bet; nobody else's.
+{
+  for (let i = 0; i < 300; i++) {
+    const { s, bo } = table();
+    makeAdmin(s, bo.id);
+    assert.equal(act(s, bo.id, { t: 'cheat', c: 'perk', k: 'rl', on: true }), null);
+    act(s, bo.id, { t: 'rlOpen' });
+    assert.equal(act(s, bo.id, { t: 'rlSpin', bet: 'n7', stake: [JEDDAH] }), null);
+    assert.equal(s.roulette.n, 7, 'lands on the lucky bet');
+  }
+  let hits = 0;
+  for (let i = 0; i < 300; i++) {
+    const { s, bo } = table();
+    act(s, bo.id, { t: 'rlOpen' }); act(s, bo.id, { t: 'rlSpin', bet: 'n7', stake: [JEDDAH] });
+    hits += s.roulette.n === 7;
+  }
+  assert.ok(hits < 40, 'an ordinary player gets an ordinary wheel');
+}
+console.log('Roulette luck: the admin switch always lands their bet, and nobody else gets it.');
