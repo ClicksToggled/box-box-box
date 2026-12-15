@@ -64,7 +64,7 @@ const html = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Box Box Box test bench</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&family=Saira:ital,wdth,wght@0,50..125,400..900;1,50..125,400..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap">
 <style>
 ${read('css/style.css')}
 body { min-height: 100dvh; background: radial-gradient(70% 60% at 20% 0%, #3a0a12, transparent 70%), var(--black); }
