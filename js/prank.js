@@ -242,7 +242,8 @@ export function mirror() {
 const gear = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`;
 
 // players(): the current list, me(): your id, send(to, p): deliver it. to is 'all', 'me' or a player id.
-export function raceControl({ players, me, send, toast }) {
+// cheats, if given, is a second tab: { el, update }.
+export function raceControl({ players, me, send, toast, cheats }) {
   let to = 'all';
   const fab = Object.assign(document.createElement('button'), { type: 'button', className: 'rc-fab', innerHTML: `${gear}<span>Race control</span>` });
   fab.setAttribute('aria-expanded', 'false');
@@ -252,9 +253,29 @@ export function raceControl({ players, me, send, toast }) {
   box.setAttribute('aria-label', 'Race control');
   const groups = [...new Set(Object.values(PRANKS).map(p => p.group))];
   box.innerHTML = `<header><div><h2>Race control</h2><p>Only you can see this panel</p></div><button type="button" class="rc-close" aria-label="Close race control">✕</button></header>
-    <fieldset class="rc-to"><legend>Send to</legend><div class="rc-chips"></div></fieldset>
+    ${cheats ? `<div class="rc-tabs" role="tablist" aria-label="Race control"><button type="button" role="tab" id="rc-t-pranks" aria-controls="rc-p-pranks" aria-selected="true">Pranks</button><button type="button" role="tab" id="rc-t-cheats" aria-controls="rc-p-cheats" aria-selected="false" tabindex="-1">Cheats</button></div>` : ''}
+    <div class="rc-pane" id="rc-p-pranks" role="tabpanel" aria-labelledby="rc-t-pranks">
+    <fieldset class="rc-to"><legend>Send to</legend><div class="rc-chips rc-send"></div></fieldset>
     ${groups.map(g => `<h3>${g}</h3><div class="rc-grid">${Object.entries(PRANKS).filter(([, p]) => p.group === g)
-      .map(([k, p]) => `<button type="button" data-prank="${k}"><b>${p.name}</b><span>${p.note}</span></button>`).join('')}</div>`).join('')}`;
+      .map(([k, p]) => `<button type="button" data-prank="${k}"><b>${p.name}</b><span>${p.note}</span></button>`).join('')}</div>`).join('')}</div>`;
+  if (cheats) {
+    const pane = Object.assign(document.createElement('div'), { className: 'rc-pane', id: 'rc-p-cheats', hidden: true });
+    pane.setAttribute('role', 'tabpanel'); pane.setAttribute('aria-labelledby', 'rc-t-cheats');
+    pane.append(cheats.el);
+    box.append(pane);
+    const tabs = [...box.querySelectorAll('[role=tab]')];
+    const pick = t => {
+      tabs.forEach(x => { const on = x === t; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; $(`#${x.getAttribute('aria-controls')}`, box).hidden = !on; });
+      box.classList.toggle('rc-cheating', t.id === 'rc-t-cheats');
+      cheats.update();
+    };
+    tabs.forEach(t => { t.onclick = () => pick(t); });
+    $('.rc-tabs', box).addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const t = tabs[(tabs.indexOf(document.activeElement) + 1) % 2];
+      pick(t); t.focus();
+    });
+  }
   document.body.append(box, fab);
   const view = mirror();
 
@@ -263,6 +284,7 @@ export function raceControl({ players, me, send, toast }) {
   $('.rc-close', box).onclick = () => { show(false); fab.focus(); };
   box.addEventListener('keydown', e => { if (e.key === 'Escape') { show(false); fab.focus(); } });
   box.addEventListener('change', e => { if (e.target.name === 'rc-to') to = e.target.value; });
+  // (the Cheats tab handles its own clicks and changes)
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-prank]');
     if (!b) return;
@@ -286,7 +308,8 @@ export function raceControl({ players, me, send, toast }) {
     if (to !== 'all' && to !== 'me' && !others.some(p => p.id === to)) to = 'all';
     const opts = [['all', 'Everyone'], ...others.map(p => [p.id, p.name]), ['me', 'Me (test)']];
     const html = opts.map(([v, t]) => `<label><input type="radio" name="rc-to" value="${esc(v)}" ${v === to ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('');
-    if (html !== shown) { $('.rc-chips', box).innerHTML = html; shown = html; }
+    if (html !== shown) { $('.rc-send', box).innerHTML = html; shown = html; }
+    cheats?.update();
   }
   // A target's game reporting that a screen went away.
   const report = (p, from) => view.report(p.id, from === me() ? 'You' : (players() ?? []).find(q => q.id === from)?.name ?? 'They', p.how, from);

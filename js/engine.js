@@ -11,7 +11,7 @@ const rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const isInt = n => Number.isSafeInteger(n) && n >= 0;
 
 export function newGame() {
-  return { phase: 'lobby', settings: { ...DEFAULTS }, hostId: null, players: [], own: {}, log: [], logN: 0, fx: [], seq: 0, nextId: 1, trades: [], debts: [] };
+  return { phase: 'lobby', settings: { ...DEFAULTS }, hostId: null, players: [], own: {}, log: [], logN: 0, fx: [], seq: 0, nextId: 1, trades: [], debts: [], cheats: { admins: [], perks: {}, rig: {} } };
 }
 export const pl = (s, id) => s.players.find(p => p.id === id);
 export const cur = s => s.players[s.turn];
@@ -22,6 +22,14 @@ export const hasSet = (s, id, g) => inGroup[g].every(i => ownerOf(s, i) === id);
 export const mortgageValue = i => TILES[i].price / 2;
 export const redeemCost = i => Math.ceil(TILES[i].price * 0.55);
 export const weatherOf = s => (s.settings.weather ? (s.round - 1) % 4 : 1);
+
+// Race control's cheats. Only players who joined through the secret door are in admins.
+const cheats = s => (s.cheats ||= { admins: [], perks: {}, rig: {} });
+export const perk = (s, id, k) => Boolean(s.cheats?.perks?.[id]?.[k]);
+export const isAdmin = (s, id) => Boolean(s.cheats?.admins?.includes(id));
+export function makeAdmin(s, id) { const c = cheats(s); if (id && !c.admins.includes(id)) c.admins.push(id); }
+// What something really costs this player: 20% less with the discount cheat on.
+export const costFor = (s, id, amt) => (perk(s, id, 'disc') ? Math.round(amt * 0.8) : amt);
 
 export function say(s, k, text, p) {
   s.log.push({ n: ++s.logN, k, text, p });
@@ -73,6 +81,7 @@ function settle(s) {
   }
 }
 function owe(s, from, to, amt, pot = false) {
+  amt = costFor(s, from, amt);
   if (amt <= 0) return;
   s.debts.push({ from, to, amt, pot });
   settle(s);
@@ -103,7 +112,8 @@ function land(s, p, dice) {
     if (!o) { s.step = 'buy'; return; }
     if (o.o === p.id) return;
     if (o.m) { say(s, 'info', `visits ${t.name}. It's mortgaged, so no rent.`, p.id); return; }
-    const r = rentFor(s, p.pos, dice);
+    if (perk(s, p.id, 'ghost')) { say(s, 'info', `visits ${t.name}.`, p.id); return; }
+    const r = rentFor(s, p.pos, dice) * (perk(s, o.o, 'toll') ? 2 : 1);
     say(s, 'bad', `owes ${pl(s, o.o).name} ${r} for ${t.name}.`, p.id);
     owe(s, p.id, o.o, r);
   } else if (t.type === 'home') {
@@ -242,7 +252,7 @@ export function cantBuild(s, id, i) {
   if (inGroup[t.g].some(j => s.own[j].m)) return 'Redeem the whole set first.';
   if (o.h >= 5) return 'Fully built.';
   if (inGroup[t.g].some(j => s.own[j].h < o.h)) return 'Build evenly across the set.';
-  if (pl(s, id).cash < GROUPS[t.g].build) return 'Not enough cash.';
+  if (pl(s, id).cash < costFor(s, id, GROUPS[t.g].build)) return 'Not enough cash.';
   return null;
 }
 export function cantSell(s, id, i) {
@@ -306,7 +316,9 @@ const MOVES = {
   },
   roll(s, p) {
     const e = blocked(s, p, 'roll'); if (e) return e;
-    const d = [1 + rnd(6), 1 + rnd(6)], sum = d[0] + d[1], dbl = d[0] === d[1];
+    const rig = s.cheats?.rig?.[p.id];
+    if (rig) delete s.cheats.rig[p.id];
+    const d = rig ?? [1 + rnd(6), 1 + rnd(6)], sum = d[0] + d[1], dbl = d[0] === d[1];
     s.dice = d; s.again = false;
     s.fx.push({ t: 'roll', p: p.id, d });
     say(s, 'roll', `rolls ${d[0]} and ${d[1]}.`, p.id);
@@ -324,7 +336,7 @@ const MOVES = {
   marshals(s, p) {
     const e = blocked(s, p, 'roll'); if (e) return e;
     if (!p.gravel) return "You're not in the gravel.";
-    if (p.cash < GRAVEL_FEE) return 'Not enough cash.';
+    if (p.cash < costFor(s, p.id, GRAVEL_FEE)) return 'Not enough cash.';
     p.gravel = 0;
     say(s, 'info', `pays the marshals ${GRAVEL_FEE} for a push.`, p.id);
     owe(s, p.id, null, GRAVEL_FEE, true);
@@ -351,11 +363,12 @@ const MOVES = {
   buy(s, p) {
     const e = blocked(s, p, 'buy'); if (e) return e;
     const t = TILES[p.pos];
-    if (p.cash < t.price) return 'Not enough cash. You can mortgage or trade to raise some.';
-    p.cash -= t.price;
+    const price = costFor(s, p.id, t.price);
+    if (p.cash < price) return 'Not enough cash. You can mortgage or trade to raise some.';
+    p.cash -= price;
     s.own[p.pos] = { o: p.id, h: 0, m: false };
     s.fx.push({ t: 'buy', tile: p.pos });
-    say(s, 'good', `buys ${t.name} for ${t.price}.`, p.id);
+    say(s, 'good', `buys ${t.name} for ${price}.`, p.id);
     rest(s);
   },
   skip(s, p) {
@@ -382,7 +395,7 @@ const MOVES = {
   },
   build(s, p, a) {
     const e = cantBuild(s, p.id, a.i); if (e) return e;
-    p.cash -= GROUPS[TILES[a.i].g].build;
+    p.cash -= costFor(s, p.id, GROUPS[TILES[a.i].g].build);
     s.own[a.i].h++;
     s.fx.push({ t: 'build', tile: a.i });
     say(s, 'info', `builds ${s.own[a.i].h === 5 ? 'a pit complex' : 'a grandstand'} at ${TILES[a.i].name}.`, p.id);
@@ -403,8 +416,9 @@ const MOVES = {
     const o = s.own[a.i];
     if (!o || o.o !== p.id || !o.m) return 'Nothing to redeem.';
     if (s.auction || s.debts.some(d => d.from === p.id)) return 'Finish the current business first.';
-    if (p.cash < redeemCost(a.i)) return 'Not enough cash.';
-    p.cash -= redeemCost(a.i);
+    const price = costFor(s, p.id, redeemCost(a.i));
+    if (p.cash < price) return 'Not enough cash.';
+    p.cash -= price;
     o.m = false;
     say(s, 'info', `redeems ${TILES[a.i].name}.`, p.id);
   },
@@ -448,6 +462,112 @@ const MOVES = {
   bust(s, p) {
     if (s.auction) return 'Wait for the auction to finish.';
     bust(s, p);
+  },
+  cheat(s, p, a) {
+    if (!isAdmin(s, p.id)) return 'Unknown move.';
+    const f = CHEATS[a.c];
+    if (!f) return 'Unknown cheat.';
+    if ('to' in a && !(a.to === p.id || pl(s, a.to)) || 'id' in a && !pl(s, a.id)) return 'Unknown player.';
+    if ('i' in a && !(a.i < SIZE)) return 'Unknown space.';
+    return f(s, p, a);
+  },
+};
+
+// Cheats are quiet: money moves with no line in the log, and a stolen place just changes colour.
+const AMT = n => Number.isSafeInteger(n) && n > 0 && n <= 100000;
+const tradeTidy = s => { s.trades = s.trades.filter(x => x.give.tiles.every(i => ownerOf(s, i) === x.from) && x.get.tiles.every(i => ownerOf(s, i) === x.to)); };
+const CHEATS = {
+  perk(s, p, a) {
+    if (!['disc', 'ghost', 'toll'].includes(a.k)) return 'Unknown cheat.';
+    const c = cheats(s);
+    c.perks[p.id] = { ...c.perks[p.id], [a.k]: Boolean(a.on) };
+  },
+  give(s, p, a) {
+    const q = pl(s, a.id);
+    if (!AMT(a.amt) || q.out) return 'Pick an amount.';
+    gain(s, q, a.amt);
+  },
+  take(s, p, a) {
+    const q = pl(s, a.id);
+    if (!AMT(a.amt) || q.out) return 'Pick an amount.';
+    const amt = Math.min(a.amt, q.cash);
+    if (!amt) return `${q.name} has no cash left.`;
+    q.cash -= amt;
+    if (a.keep && q !== p) p.cash += amt;
+    s.fx.push({ t: 'pay', from: q.id, to: a.keep && q !== p ? p.id : null, amt });
+    settle(s);
+  },
+  swap(s, p, a) {
+    const q = pl(s, a.id);
+    if (q === p || q.out) return 'Pick someone else.';
+    [p.cash, q.cash] = [q.cash, p.cash];
+    s.fx.push({ t: 'deal' });
+    settle(s);
+  },
+  // Buy any place, even one someone else owns. They get its price; you get it with its stands.
+  grab(s, p, a) {
+    const t = TILES[a.i], o = s.own[a.i];
+    if (!t.price) return 'That space can\'t be owned.';
+    if (o?.o === p.id) return 'You already own it.';
+    if (s.auction?.tile === a.i) return 'Wait for the auction to finish.';
+    const price = costFor(s, p.id, t.price);
+    if (p.cash < price) return 'Not enough cash.';
+    p.cash -= price;
+    if (o) pl(s, o.o).cash += price;
+    s.own[a.i] = o ? { ...o, o: p.id } : { o: p.id, h: 0, m: false };
+    s.fx.push({ t: 'pay', from: p.id, to: o?.o ?? null, amt: price }, { t: 'buy', tile: a.i });
+    tradeTidy(s);
+    settle(s);
+  },
+  // Hand any place to anyone, for nothing.
+  hand(s, p, a) {
+    const t = TILES[a.i], o = s.own[a.i], q = pl(s, a.to);
+    if (!t.price) return 'That space can\'t be owned.';
+    if (q.out) return 'They are out of the race.';
+    if (o?.o === q.id) return `${q.name} already owns it.`;
+    if (s.auction?.tile === a.i) return 'Wait for the auction to finish.';
+    s.own[a.i] = o ? { ...o, o: q.id } : { o: q.id, h: 0, m: false };
+    s.fx.push({ t: 'buy', tile: a.i });
+    tradeTidy(s);
+  },
+  // A free grandstand on any owned street, no full set needed. Five makes a pit complex.
+  stand(s, p, a) {
+    const t = TILES[a.i], o = s.own[a.i];
+    if (!t.g || !o) return 'Only owned circuits take grandstands.';
+    if (o.h >= 5) return 'Fully built.';
+    o.h++; o.m = false;
+    s.fx.push({ t: 'build', tile: a.i });
+  },
+  rig(s, p, a) {
+    const ok = n => Number.isInteger(n) && n >= 1 && n <= 6;
+    if (!Array.isArray(a.d) || a.d.length !== 2 || !a.d.every(ok)) return 'Pick two dice.';
+    cheats(s).rig[p.id] = [a.d[0], a.d[1]];
+  },
+  // Jump to any space without landing on it.
+  warp(s, p, a) {
+    if (cur(s) === p && s.step === 'buy') return 'Decide on this place first.';
+    s.fx.push({ t: 'fly', p: p.id, to: a.i });
+    p.pos = a.i;
+  },
+  gravel(s, p, a) {
+    const q = pl(s, a.id);
+    if (q.out) return 'They are out of the race.';
+    s.fx.push({ t: 'fly', p: q.id, to: GRAVEL });
+    q.pos = GRAVEL; q.gravel = 3;
+    say(s, 'bad', 'spins into the gravel.', q.id);
+    if (cur(s) === q) { s.again = false; s.doubles = 0; if (s.step === 'roll') s.step = 'end'; }
+  },
+  free(s, p, a) {
+    const q = pl(s, a.id);
+    if (!q.gravel) return `${q.name} isn't in the gravel.`;
+    q.gravel = 0;
+  },
+  tow(s, p, a) { pl(s, a.id).tows++; },
+  pot(s, p) {
+    if (!s.pot) return 'The podium pot is empty.';
+    const won = s.pot;
+    s.pot = 0;
+    gain(s, p, won);
   },
 };
 

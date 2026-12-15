@@ -16,6 +16,17 @@ A player stuck in the gravel can press **Watch an ad**. A random video from `med
 
 The seven ads live in `media/ads/`. Each player works through all of them in a shuffled order before any repeats, and a new round puts the most recent ones last. To add one, put the MP4 in `media/ads/` and add its name to the list in `js/ads.js`. Race control's **Random meme** shows one of the pictures in `media/memes/` until the player closes it with the X.
 
+## Race control's cheats
+
+Race control has two tabs. **Pranks** sends sounds and screens; a small window in the corner shows you what they're seeing. **Cheats** opens once the race starts:
+
+- **Perks, for you only:** 20% off everything (buying, building, rent and fines), Ghost car (you never pay rent) and Toll booth (everyone pays you double rent).
+- **Money:** give any player money, burn some of theirs, pickpocket it into your own cash, or swap cash with them.
+- **Places:** force buy any place, even one someone owns (they get its price), hand any place to anyone for free, add a free grandstand without the full set, or teleport your car to it.
+- **Race:** rig your next roll, send a player into the gravel, give a free push or a tow pass, and empty the podium pot into your cash.
+
+The host only accepts cheats from a player who joined with six spaces after their name. Money cheats leave no line in the race log.
+
 ## Put it online with GitHub Pages
 
 1. Create a repository on GitHub and push these files to its `main` branch.

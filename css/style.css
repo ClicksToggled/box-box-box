@@ -605,3 +605,46 @@ tr.now { background: var(--white); color: #101012; }
 .rc-m-stage .pk-frame { --tall: 700px; }
 .rc-m-stage .pk-win { font-size: 64px; }
 @media (max-width: 640px) { .rc-mirror { --w: 220px; right: 8px; bottom: 64px; } }
+
+/* Race control tabs and the Cheats tab */
+.rc-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 0 0 6px; border-radius: 14px; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px var(--line); }
+.rc-tabs button { min-height: 38px; border: 0; border-radius: 10px; color: var(--muted); font: 600 14px Figtree, sans-serif; background: none; cursor: pointer; transition: background .15s, color .15s; }
+.rc-tabs button:hover { color: var(--text); }
+.rc-tabs button[aria-selected="true"] { color: #101012; background: var(--white); }
+.rc-tabs button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.rc.rc-cheating { box-shadow: 0 0 0 1px var(--line), 0 0 0 4px rgb(255 197 0 / .22), 0 24px 60px rgb(0 0 0 / .55); }
+.ch-wait { display: none; padding: 26px 8px; color: var(--muted); font-size: 14px; text-align: center; }
+.ch.off .ch-wait { display: block; } .ch.off .ch-body { display: none; }
+.ch h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 8px; }
+.ch-perks { display: grid; gap: 6px; }
+.ch-switch { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; position: relative; transition: background .15s; }
+.ch-switch:hover { background: rgb(255 255 255 / .1); }
+.ch-switch span { display: grid; gap: 2px; flex: 1; } .ch-switch b { font-size: 14px; } .ch-switch small { font-size: 12px; color: var(--muted); }
+.ch-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.ch-switch i { flex: none; position: relative; width: 42px; height: 24px; border-radius: 12px; background: rgb(255 255 255 / .16); transition: background .2s; }
+.ch-switch i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s cubic-bezier(.3, .7, .3, 1.3); }
+.ch-switch input:checked ~ i { background: var(--gold); } .ch-switch input:checked ~ i::after { transform: translateX(18px); }
+.ch-switch:has(input:checked) { background: rgb(255 197 0 / .12); box-shadow: inset 0 0 0 1px rgb(255 197 0 / .5); }
+.ch-switch:has(input:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; }
+.ch-who em { margin-left: 8px; font-style: normal; font-size: 12px; font-weight: 600; opacity: .6; font-variant-numeric: tabular-nums; }
+.ch-amts { margin-bottom: 6px; } .ch-amts span { min-height: 32px; padding: 0 12px; font-variant-numeric: tabular-nums; }
+.ch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ch-row button, .ch-rigbtn { display: grid; gap: 2px; text-align: left; min-height: 56px; padding: 9px 12px; border: 0; border-radius: 12px; color: var(--text); background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: background .15s, transform .15s, opacity .15s; }
+.ch-row button b, .ch-rigbtn b { font-size: 14px; } .ch-row button span, .ch-rigbtn span { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.ch-row button:not(:disabled):hover, .ch-rigbtn:hover { background: rgb(255 197 0 / .16); transform: translateY(-1px); }
+.ch-row button:not(:disabled):active, .ch-rigbtn:active { transform: scale(.97); }
+.ch-row button:disabled { opacity: .38; cursor: not-allowed; }
+.ch-row button.done, .ch-rigbtn.done { animation: ch-done .5s ease-out; }
+@keyframes ch-done { 0% { box-shadow: inset 0 0 0 2px var(--gold); } 100% { box-shadow: inset 0 0 0 1px var(--line); } }
+.ch-select { width: 100%; min-height: 44px; margin-bottom: 6px; padding: 0 12px; border: 0; border-radius: 12px; color: var(--text); font: 600 14px Figtree, sans-serif; background: rgb(255 255 255 / .08); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+.ch-select optgroup, .ch-select option { color: #101012; background: #fff; }
+.ch h3 label { cursor: inherit; }
+.ch-rig { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin-bottom: 6px; }
+.ch-dice { display: flex; gap: 6px; }
+.ch-dbtn { display: grid; place-items: center; width: 56px; min-height: 56px; padding: 0; border: 0; border-radius: 12px; background: #fff; cursor: pointer; transition: transform .15s; }
+.ch-dbtn:hover { transform: translateY(-1px) rotate(-4deg); } .ch-dbtn:active { transform: scale(.92); }
+.ch-dbtn:focus-visible, .ch-row button:focus-visible, .ch-rigbtn:focus-visible, .ch-select:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.ch-die { display: grid; grid-template-columns: repeat(3, 8px); gap: 4px; }
+.ch-die b { width: 8px; height: 8px; border-radius: 50%; }
+.ch-die b.on { background: #101012; }
+.ch-dbtn:first-child .ch-die b.on { background: var(--red); }

@@ -1,7 +1,7 @@
 // Connects everyone who opens the same link, browser to browser.
 // One browser hosts: it runs the rules and sends the state to the others.
 // If the host disappears, the next player takes over with the last state they saw.
-import { newGame, addPlayer, act, endAuction, say, pl, cur } from './engine.js';
+import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin } from './engine.js';
 import { autoMove } from './bot.js';
 import { PACE } from './board.js';
 
@@ -35,8 +35,8 @@ function loadPeer() {
 
 export class Room {
   // on: { state(s), me(id), status(kind), error(text) }
-  constructor({ id, key, name, color, solo, saved, hostFirst, on }) {
-    Object.assign(this, { id, key, name: cleanName(name), color, solo, on });
+  constructor({ id, key, name, color, solo, saved, hostFirst, on, admin = false }) {
+    Object.assign(this, { id, key, name: cleanName(name), color, solo, on, admin });
     this.state = saved || null;
     this.role = null;
     this.me = null;
@@ -91,7 +91,7 @@ export class Room {
       peer.on('error', fail);
       peer.on('open', () => {
         const c = peer.connect(this.id, { reliable: true });
-        c.on('open', () => c.send(JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color })));
+        c.on('open', () => c.send(JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color, ...(this.admin ? { rc: 1 } : {}) })));
         c.on('data', raw => {
           const m = JSON.parse(raw);
           if (!settled) {
@@ -141,6 +141,7 @@ export class Room {
     this.role = 'host';
     const s = (this.state ||= newGame());
     const seat = this.seat(s, hash(this.key), this.name, this.color);
+    if (this.admin) makeAdmin(s, seat?.id);
     const former = s.hostId;
     if (seat) s.hostId = seat.id;
     for (const p of s.players) if (!p.bot && p !== seat) this.setAway(p, true);
@@ -181,6 +182,7 @@ export class Room {
       if (m.t === 'hello' && !info && typeof m.key === 'string') {
         const s = this.state, before = s.players.length;
         const p = this.seat(s, hash(m.key), cleanName(m.name), m.color);
+        if (m.rc === 1) makeAdmin(s, p?.id);
         for (const [old, i] of this.conns) if (p && i.id === p.id) { this.conns.delete(old); old.close(); }
         this.conns.set(c, { id: p?.id ?? null, heard: Date.now() });
         s.fx = s.players.length > before ? [{ t: 'join' }] : [];

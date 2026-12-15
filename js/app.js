@@ -1,10 +1,11 @@
 import { TILES, GROUPS, SIZE, WEATHER, COLORS, HELMETS, MAX_PLAYERS, TYRE_RENT, PACE, inGroup } from './board.js';
-import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
+import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
 import { TRACKS } from './tracks.js';
 import { Room, hash, BID_TIME } from './room.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
 import { runPrank, raceControl } from './prank.js';
+import { cheatPane } from './cheats.js';
 import { playAd } from './ads.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
 
@@ -58,7 +59,7 @@ function join({ solo = false, resume = null } = {}) {
   view = null; me = null; queue = [];
   room = new Room({
     id: session.room, key, name: pick.name, color: pick.color, solo,
-    saved: resume?.state, hostFirst: Boolean(resume?.host),
+    saved: resume?.state, hostFirst: Boolean(resume?.host), admin,
     on: {
       state(s) {
         store.set({ ...session, host: room?.role !== 'guest', state: s });
@@ -81,6 +82,7 @@ function join({ solo = false, resume = null } = {}) {
   if (admin) rc = raceControl({
     players: () => view?.players, me: () => me, toast,
     send: (to, p) => (to === 'me' ? runPrank(p) : room?.prank(to, p)),
+    cheats: cheatPane({ state: () => room?.state ?? view, me: () => me, cheat: a => room?.send({ t: 'cheat', ...a }) }),
   });
   if (solo && !resume) { room.send({ t: 'addBot' }); room.send({ t: 'addBot' }); }
   if (!view) renderWaiting();
@@ -112,6 +114,7 @@ async function run() {
     const before = view;
     view = s;
     render();
+    rc?.update();
     effects(s, before);
     if (s.fx.some(f => f.t === 'start') && !calm && !document.hidden) await startLights();
     if (s.phase === 'play' && cur(s).id === me && !wasMine) sfx('turn');
@@ -577,16 +580,16 @@ function renderPanel() {
     }
   } else if (mine && p) {
     if (s.step === 'buy') {
-      const short = t.price - p.cash;
+      const price = costFor(s, me, t.price), short = price - p.cash;
       head = lotName(c.pos);
       body = `<p>${short > 0 ? `You're ${num(short)} short. Mortgage or trade to raise it, or ${s.settings.auctions ? 'send it to auction' : 'leave it'}.` : t.g ? `${GROUPS[t.g].name}. Base rent ${t.rent[0]}.` : t.type === 'tyres' ? `Rent ${TYRE_RENT.slice(1).join(', ')} as you own more depots.` : 'Rent is 5 times the dice, or 12 times with both.'}</p>`;
-      acts = btn('skip', s.settings.auctions ? 'Auction' : 'Leave it', false, false, s.settings.auctions ? icon.gavel : '') + btn('buy', `Buy for ${num(t.price)}`, true, short > 0, icon.coins);
+      acts = btn('skip', s.settings.auctions ? 'Auction' : 'Leave it', false, false, s.settings.auctions ? icon.gavel : '') + btn('buy', `Buy for ${num(price)}`, true, short > 0, icon.coins);
     } else if (s.step === 'roll') {
       head = s.again ? 'Doubles! Roll again' : 'Your turn';
       if (p.gravel) {
         head = 'Stuck in the gravel';
         body = `<p>Roll a double, or watch a sponsor's ad for a free push. ${p.gravel === 1 ? `Otherwise you pay ${GRAVEL_FEE} after this roll.` : `${p.gravel} tries left.`}</p>`;
-        acts = (p.tows ? btn('tow', 'Use tow pass') : btn('marshals', `Pay ${GRAVEL_FEE}`, false, p.cash < GRAVEL_FEE)) + btn('ad', 'Watch an ad') + btn('roll', 'Try a roll', true, false, icon.dice);
+        acts = (p.tows ? btn('tow', 'Use tow pass') : btn('marshals', `Pay ${costFor(s, me, GRAVEL_FEE)}`, false, p.cash < costFor(s, me, GRAVEL_FEE))) + btn('ad', 'Watch an ad') + btn('roll', 'Try a roll', true, false, icon.dice);
       } else acts = btn('roll', 'Roll dice', true, false, icon.dice);
     } else { head = 'Your turn'; body = '<p>Build, trade or end your turn.</p>'; acts = btn('end', 'End turn', true); }
   } else {
@@ -735,9 +738,9 @@ function showTile(i) {
   const act = (k, label, why) => `<div><button class="btn" data-act="${k}" data-i="${i}" ${why ? 'disabled' : ''}>${label}</button>${why ? `<small>${why}</small>` : ''}</div>`;
   let acts = '';
   if (mine) {
-    if (g) acts += act('build', `${o.h === 4 ? 'Build pit complex' : 'Build grandstand'} for ${g.build}`, cantBuild(s, me, i));
+    if (g) acts += act('build', `${o.h === 4 ? 'Build pit complex' : 'Build grandstand'} for ${costFor(s, me, g.build)}`, cantBuild(s, me, i));
     if (o.h) acts += act('sell', `Sell one for ${g.build / 2}`, cantSell(s, me, i));
-    if (o.m) acts += act('redeem', `Redeem for ${redeemCost(i)}`, pl(s, me).cash < redeemCost(i) ? 'Not enough cash.' : null);
+    if (o.m) acts += act('redeem', `Redeem for ${costFor(s, me, redeemCost(i))}`, pl(s, me).cash < costFor(s, me, redeemCost(i)) ? 'Not enough cash.' : null);
     else if (!o.h) acts += act('mortgage', `Mortgage for ${mortgageValue(i)}`, cantMortgage(s, me, i));
   }
   open(`${closeBtn}<div class="deed"><div class="deedhead">${badge(t)}<div><h2>${esc(t.name)}</h2><p>${g ? g.name : t.price ? (t.type === 'tyres' ? 'Tyre depot' : 'Team lab') : ''}</p></div></div>
