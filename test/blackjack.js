@@ -1,6 +1,6 @@
 // Blackjack in the gravel: totals, the dealer's rule, and what a win or a loss does to the turn.
 import assert from 'node:assert/strict';
-import { newGame, addPlayer, act, handValue } from '../js/engine.js';
+import { newGame, addPlayer, act, handValue, BJ_GAP } from '../js/engine.js';
 
 assert.equal(handValue(['As', 'Kd']), 21);
 assert.equal(handValue(['As', 'As', '9c']), 21);
@@ -48,4 +48,36 @@ assert.ok(wins > 900 && losses > 1200 && ties > 50, `wins ${wins} losses ${losse
 }
 // Not in the gravel, no table.
 { const { s, p } = table(); p.gravel = 0; assert.equal(act(s, p.id, { t: 'bjStart' }), "You're not in the gravel."); }
-console.log(`Blackjack: ${wins} wins, ${losses} losses (${ties} ties to the dealer) in 3000 hands; the rules hold.`);
+// Cash table: typed BLACKJACK, once every five minutes per player, never blocking the gravel hand.
+{
+  const T = 1_000_000;
+  const { s, p, q } = table(); p.gravel = 0;
+  assert.equal(act(s, p.id, { t: 'bjCash' }), "You can't do that right now.", 'needs the host clock');
+  assert.equal(act(s, q.id, { t: 'bjCash', now: T }), null, 'anyone can sit down, not only on their turn');
+  assert.match(act(s, p.id, { t: 'bjCash', now: T }), /^Wait for/);
+  assert.equal(act(s, p.id, { t: 'roll' }), 'Wait for the blackjack hand to finish.');
+  assert.equal(act(s, q.id, { t: 'bjBet', amt: q.cash + 1 }), 'You can only bet the cash you have.');
+  assert.equal(act(s, q.id, { t: 'bjBet', amt: 5 }), 'The smallest bet is 10.');
+  let hands = 0, lost = false;
+  while (!lost && hands < 60) {
+    const before = q.cash;
+    assert.equal(act(s, q.id, { t: 'bjBet', amt: 100 }), null); hands++;
+    while (s.bj.step === 'play') act(s, q.id, { t: handValue(s.bj.me) < 15 ? 'bjHit' : 'bjStand' });
+    const b = s.bj, natural = handValue(b.me) === 21 && b.me.length === 2;
+    if (b.result === 'win') { assert.equal(q.cash, before + (natural ? 150 : 100)); assert.equal(act(s, q.id, { t: 'bjAgain' }), null); assert.equal(s.bj.step, 'bet'); }
+    else { assert.equal(q.cash, before - 100); assert.equal(act(s, q.id, { t: 'bjAgain' }), "You can't deal again now."); lost = true; }
+  }
+  assert.ok(lost);
+  assert.equal(act(s, q.id, { t: 'bjEnd' }), null); assert.equal(s.bj, null);
+  // Five-minute wait for the cash table.
+  assert.match(act(s, q.id, { t: 'bjCash', now: T + 60_000 }), /opens again for you in 4 minutes/);
+  // ...but the gravel hand is still there for the same player, a minute later.
+  s.turn = s.players.indexOf(q); s.step = 'roll'; q.gravel = 3;
+  assert.equal(act(s, q.id, { t: 'bjStart' }), null, 'gravel blackjack ignores the cash-table wait');
+  while (s.bj.step === 'play') act(s, q.id, { t: 'bjStand' });
+  act(s, q.id, { t: 'bjEnd' });
+  assert.equal(act(s, q.id, { t: 'bjCash', now: T + BJ_GAP }), null, 'open again after five minutes');
+  // Leaving while choosing a bet costs nothing.
+  const cash = q.cash; assert.equal(act(s, q.id, { t: 'bjEnd' }), null); assert.equal(q.cash, cash); assert.equal(s.bj, null);
+}
+console.log(`Blackjack: ${wins} wins, ${losses} losses (${ties} ties to the dealer) in 3000 hands; the rules hold. Cash table, its five-minute wait and the gravel exception work.`);

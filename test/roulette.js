@@ -76,9 +76,9 @@ const value = s => [JEDDAH, BAKU, MIAMI, SPA].reduce((v, i) => v + TILES[i].pric
   assert(!bo.out && !s.debts.length && !s.roulette);
   for (const i of stake) assert.equal(s.own[i], undefined, 'staked places back on sale');
   assert.equal(tilesOf(s, bo.id).length, 4 - stake.length, 'unstaked places kept');
-  // 4. One spin per game.
+  // 4. No once-a-game limit: the wheel is there for every debt that can't be paid another way.
   s.debts = [{ from: bo.id, to: ana.id, amt: 2000, pot: false }];
-  assert.match(cantGamble(s, bo.id), /one spin/);
+  assert.doesNotMatch(String(cantGamble(s, bo.id)), /one spin/);
 }
 // Red needs a bigger stake: 795 of places at 2x covers 1,200, and still only the prize is left over.
 {

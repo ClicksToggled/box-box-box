@@ -219,11 +219,13 @@ export class Room {
       if (!text || !pl(s, id)) return;
       // Saying "gamble" in chat calls the casino vote too, for phones with no keyboard shortcut.
       if (/^gamble[.!]*$/i.test(text) && s.phase === 'play') { this.handle(id, { t: 'gamble' }, conn); return; }
+      if (/^black ?jack[.!]*$/i.test(text) && s.phase === 'play') { this.handle(id, { t: 'bjCash' }, conn); return; }
       s.fx = [{ t: 'chat' }];
       say(s, 'chat', text, id);
     } else {
       // The host's clock decides the five-minute wait, never the sender's.
       if (a?.t === 'gamble') a = { t: 'gamble', now: Date.now() };
+      if (a?.t === 'bjCash') a = { t: 'bjCash', now: Date.now() };
       const e = act(s, id, a);
       if (e) { conn ? conn.send(JSON.stringify({ t: 'err', m: e })) : this.on.error(e); return; }
     }
@@ -294,13 +296,19 @@ export class Room {
     }
     // Blackjack: thirty seconds to decide (three if the player has left), then they stand. A finished hand
     // stays on the table long enough for everyone to see the dealer's cards.
-    const hand = s.bj ? `${s.bj.k}:${s.bj.step}:${s.bj.me.length}` : null;
+    const hand = s.bj ? `${s.bj.k}:${s.bj.hand ?? 1}:${s.bj.step}:${s.bj.me.length}` : null;
     if (hand !== this.hand) {
       this.hand = hand;
       clearTimeout(this.dealer);
       if (s.bj) {
-        const b = s.bj, wait = b.step === 'done' ? BJ_SHOW + 400 * b.dealer.length : pl(s, b.id)?.away ? 3000 : BJ_TIME;
-        this.dealer = setTimeout(() => { if (s.bj?.k === b.k) this.handle(b.id, { t: b.step === 'done' ? 'bjEnd' : 'bjStand' }); }, wait);
+        // A cash table closes by itself after a lost hand, or when a winner (or someone choosing a bet) sits idle.
+        const b = s.bj, shown = BJ_SHOW + 400 * (b.me.length + b.dealer.length);
+        const away = pl(s, b.id)?.away;
+        const wait = b.step === 'play' ? (away ? 3000 : BJ_TIME)
+          : b.step === 'done' && (b.mode !== 'cash' || b.result === 'lose') ? shown
+          : away ? 3000 : BJ_TIME + (b.step === 'done' ? shown : 0);
+        const move = b.step === 'play' ? 'bjStand' : 'bjEnd';
+        this.dealer = setTimeout(() => { if (s.bj?.k === b.k && s.bj.step === b.step) this.handle(b.id, { t: move }); }, wait);
       }
     }
     const next = autoMove(s, p => this.drivesItself(p), { ...this.memo });

@@ -639,8 +639,10 @@ addEventListener('keydown', e => {
   if (!/^[a-z]$/i.test(e.key)) { typed = ''; caps = ''; return; }
   caps = (caps + e.key).slice(-5);
   if (caps === 'ADMIN' && view?.phase && pl(view, me)) { caps = ''; unlockLite(); return; }
-  typed = (typed + e.key.toLowerCase()).slice(-6);
-  if (typed === 'gamble' && view?.phase === 'play' && pl(view, me) && !pl(view, me).out) { typed = ''; send({ t: 'gamble' }); }
+  typed = (typed + e.key.toLowerCase()).slice(-9);
+  const playing = view?.phase === 'play' && pl(view, me) && !pl(view, me).out;
+  if (typed.endsWith('gamble') && playing) { typed = ''; send({ t: 'gamble' }); }
+  if (typed === 'blackjack' && playing) { typed = ''; send({ t: 'bjCash' }); }
 });
 
 function renderStatus() {
@@ -963,7 +965,8 @@ function showHelp() {
     <li><b>Trade.</b> Use the arrows next to a player to swap places, cash or tow passes at any time.</li>
     <li><b>Stay in the race.</b> If you can't pay a debt, you retire. The last one racing wins, or the richest when the rounds run out.</li>
     <li><b>Casino round.</b> Type G-A-M-B-L-E (or say "gamble" in chat) to call a vote, at most once every five minutes. If most players agree, everyone gets one bet with cash or places at the normal odds: win and you keep your stake and collect the winnings, miss and the bank keeps the cash and the places go back on sale. Then the race carries on where it stopped.</li>
-    <li><b>Last-chance roulette.</b> Once a game, if a debt is more than selling and mortgaging everything would raise, you can bet your places on one spin. Your stake times the bet's odds must cover what you're short. Land it and the bank pays the debt, leaves you ${RL_PRIZE} and takes the staked places back on sale. Miss and you're out, just as if you gave up.</li></ul><p class="fine credit">Circuit maps by Tomislav Bacinger. Icons by Phosphor. Both MIT licensed. Team names, emblems and the radio sound belong to their owners. Made for private play; not linked to Formula 1 or any team.</p>`);
+    <li><b>Blackjack table.</b> Type B-L-A-C-K-J-A-C-K (or say "blackjack" in chat) to bet your cash against the dealer, once every five minutes, while everyone watches. Win and you can deal again or walk away with it; lose and the table closes. A natural 21 pays 3 to 2, and a tie goes to the dealer. The five-minute wait never stops a gravel hand or the last-chance roulette.</li>
+    <li><b>Last-chance roulette.</b> Whenever a debt is more than selling and mortgaging everything would raise, you can bet your places on one spin. Your stake times the bet's odds must cover what you're short. Land it and the bank pays the debt, leaves you ${RL_PRIZE} and takes the staked places back on sale. Miss and you're out, just as if you gave up.</li></ul><p class="fine credit">Circuit maps by Tomislav Bacinger. Icons by Phosphor. Both MIT licensed. Team names, emblems and the radio sound belong to their owners. Made for private play; not linked to Formula 1 or any team.</p>`);
 }
 
 function startTrade(to, give = { cash: 0, tows: 0, tiles: [] }, get = { cash: 0, tows: 0, tiles: [] }, replaces = null) {

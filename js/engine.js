@@ -106,7 +106,6 @@ export function cantGamble(s, id) {
   if (s.casino || s.vote) return 'Wait for the casino round to finish.';
   if (s.debts[0]?.from !== id) return "The roulette is only for a debt you can't pay.";
   if (s.auction) return 'Wait for the auction to finish.';
-  if (p.spun) return "You've had your one spin this game.";
   const owed = owedBy(s, id);
   if (raisable(s, id) >= owed) return 'You can still raise it by selling or mortgaging.';
   const all = tilesOf(s, id).reduce((sum, i) => sum + stakeValue(s, i), 0);
@@ -390,7 +389,28 @@ function bjFinish(s, p) {
   const theirs = handValue(b.dealer);
   b.result = mine <= 21 && (theirs > 21 || mine > theirs) ? 'win' : 'lose';
   b.step = 'done';
+  if (b.mode !== 'cash') return;
+  // A two-card 21 pays 3 to 2; any other win pays the bet. A loss takes the bet (a tie goes to the dealer).
+  const natural = mine === 21 && b.me.length === 2;
+  b.paid = b.result === 'win' ? (natural ? Math.floor(b.bet * 1.5) : b.bet) : -b.bet;
+  p.cash += b.paid;
+  b.wins = (b.wins || 0) + (b.result === 'win' ? 1 : 0);
+  say(s, b.result === 'win' ? 'good' : 'bad', b.result === 'win' ? `wins ${b.paid} at blackjack${natural ? ' with a natural 21' : ''}.` : `loses ${b.bet} at blackjack.`, p.id);
 }
+// A cash table, opened by typing BLACKJACK. Once every five minutes for each player, by the host's clock. It never
+// limits the gravel hand or the debt roulette, which are always there when you need them.
+export const BJ_GAP = 5 * 60 * 1000;
+function cantCashTable(s, p, now) {
+  if (s.phase !== 'play' || p.out) return "You can't do that right now.";
+  if (s.bj || s.roulette || s.vote || s.watching) return 'Wait for the table that is open to finish.';
+  if (s.debts.length) return 'A debt has to be settled first.';
+  if (s.auction) return 'Wait for the auction to finish.';
+  if (p.cash < BJ_MIN) return `You need at least ${BJ_MIN} cash to sit down.`;
+  const at = s.bjAt?.[p.id];
+  if (at && now - at < BJ_GAP) { const m = Math.ceil((BJ_GAP - (now - at)) / 60000); return `Blackjack opens again for you in ${m} minute${m > 1 ? 's' : ''}.`; }
+  return null;
+}
+export const BJ_MIN = 10;
 
 function blocked(s, p, step) {
   if (cur(s) !== p) return "It's not your turn.";
@@ -428,7 +448,7 @@ const MOVES = {
     if (s.players.length < 2) return 'You need at least 2 players.';
     for (let i = s.players.length - 1; i > 0; i--) { const j = rnd(i + 1); [s.players[i], s.players[j]] = [s.players[j], s.players[i]]; }
     for (const q of s.players) Object.assign(q, { cash: s.settings.cash, pos: 0, gravel: 0, tows: 0, out: false, spun: false });
-    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [], vote: null, casino: null, casinoAt: 0, bj: null, watching: null, adSrc: null });
+    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [], vote: null, casino: null, casinoAt: 0, bjAt: {}, bj: null, watching: null, adSrc: null });
     say(s, 'info', 'The lights go out and the race is on.');
     if (s.settings.weather) say(s, 'weather', `${WEATHER[0].name}. ${WEATHER[0].note}`);
     s.fx.push({ t: 'start' });
@@ -459,6 +479,29 @@ const MOVES = {
   // Blackjack in the gravel: one hand against the dealer instead of a roll. Beat the dealer and you're pushed out and
   // roll as normal; lose (a tie goes to the dealer) and it counts as a missed roll, so you sit the turn out.
   // Cards come from an endless shoe, drawn only when they're turned over, so nobody can peek at the next one.
+  // Cash blackjack: sit down, bet, play the hand. Win and you can go again or leave; lose and the table closes.
+  bjCash(s, p, a) {
+    if (!isInt(a.now)) return "You can't do that right now.";
+    const e = cantCashTable(s, p, a.now); if (e) return e;
+    (s.bjAt ||= {})[p.id] = a.now;
+    s.bjN = (s.bjN || 0) + 1;
+    s.bj = { id: p.id, k: s.bjN, mode: 'cash', me: [], dealer: [], step: 'bet', bet: 0, result: null, paid: 0, wins: 0 };
+    say(s, 'info', 'sits down at the blackjack table with their cash.', p.id);
+  },
+  bjBet(s, p, a) {
+    const b = s.bj;
+    if (b?.id !== p.id || b.mode !== 'cash' || b.step !== 'bet') return "You're not at the table.";
+    if (!isInt(a.amt) || a.amt < BJ_MIN) return `The smallest bet is ${BJ_MIN}.`;
+    if (a.amt > p.cash) return 'You can only bet the cash you have.';
+    Object.assign(b, { bet: a.amt, me: [deal(), deal()], dealer: [deal()], step: 'play', result: null, paid: 0 });
+    if (handValue(b.me) === 21) bjFinish(s, p);
+  },
+  bjAgain(s, p) {
+    const b = s.bj;
+    if (b?.id !== p.id || b.mode !== 'cash' || b.step !== 'done' || b.result !== 'win') return "You can't deal again now.";
+    if (p.cash < BJ_MIN) return `You need at least ${BJ_MIN} cash to bet.`;
+    Object.assign(b, { me: [], dealer: [], step: 'bet', result: null, paid: 0, hand: (b.hand || 1) + 1 });
+  },
   bjStart(s, p) {
     const e = blocked(s, p, 'roll'); if (e) return e;
     if (!p.gravel) return "You're not in the gravel.";
@@ -479,6 +522,7 @@ const MOVES = {
   },
   bjEnd(s, p) {
     const b = s.bj;
+    if (b?.mode === 'cash' && b.id === p.id && b.step !== 'play') { s.bj = null; say(s, 'info', b.wins ? `leaves the blackjack table after ${b.wins} win${b.wins > 1 ? 's' : ''}.` : 'leaves the blackjack table.', p.id); return; }
     if (b?.id !== p.id || b.step !== 'done') return "The hand isn't over yet.";
     s.bj = null;
     if (b.result === 'win') { p.gravel = 0; say(s, 'good', 'beats the dealer and gets a push out of the gravel.', p.id); return; }
@@ -842,7 +886,7 @@ const ANYTIME = ['color', 'settings', 'addBot', 'kick', 'start', 'rematch'];
 // While the roulette is open the rest of the game waits.
 const AT_THE_WHEEL = [...ANYTIME, 'rlLeave', 'rlSpin', 'rlEnd', 'vote'];
 // While a blackjack hand is being played, only the hand moves on.
-const AT_THE_TABLE = [...ANYTIME, 'bjHit', 'bjStand', 'bjEnd'];
+const AT_THE_TABLE = [...ANYTIME, 'bjHit', 'bjStand', 'bjEnd', 'bjBet', 'bjAgain'];
 
 // Applies one move. Returns an error message, or null if it went through.
 export function act(s, id, a) {

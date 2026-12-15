@@ -15,7 +15,7 @@ const face = (c, i, from) => {
     <b>${r}</b><i aria-hidden="true">${SUIT[c[1]]}</i><b class="flip" aria-hidden="true">${r}</b></div>`;
 };
 const back = '<div class="bj-card back" aria-label="Face-down card"></div>';
-const total = cards => { const n = handValue(cards); return n > 21 ? `${n}, bust` : String(n); };
+const total = cards => { if (!cards.length) return ''; const n = handValue(cards); return n > 21 ? `${n}, bust` : String(n); };
 
 let table = null;
 
@@ -24,7 +24,8 @@ export function syncTable(s, me, name, send) {
   const b = s.phase === 'play' ? s.bj : null;
   if (table && table.k !== b?.k) { close(); }
   if (!b) return;
-  const mine = b.id === me, who = mine ? 'You' : esc(name(b.id));
+  const mine = b.id === me, who = mine ? 'You' : esc(name(b.id)), cash = b.mode === 'cash';
+  const wallet = () => s.players.find(q => q.id === b.id)?.cash ?? 0;
   if (!table) {
     const el = document.createElement('div');
     el.className = `bj${mine ? '' : ' bj-watching'}`;
@@ -32,23 +33,44 @@ export function syncTable(s, me, name, send) {
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'Blackjack');
     el.innerHTML = `<div class="bj-table">
-      <header><span class="bj-tag">Blackjack</span><p>${mine ? 'Beat the dealer for a push out of the gravel' : `${who} is playing for a push out of the gravel`}</p></header>
+      <header><span class="bj-tag">Blackjack</span><p>${cash ? (mine ? 'Bet your cash against the dealer' : `${who} is betting cash against the dealer`) : mine ? 'Beat the dealer for a push out of the gravel' : `${who} is playing for a push out of the gravel`}</p></header>
+      ${cash ? '<div class="bj-stakes"><span>Bet <b class="bj-bet">0</b></span><span>Cash <b class="bj-cash">0</b></span></div>' : ''}
       <section class="bj-hand bj-dealer"><h3>Dealer <span class="bj-n"></span></h3><div class="bj-cards"></div></section>
       <section class="bj-hand bj-me"><h3>${who} <span class="bj-n"></span></h3><div class="bj-cards"></div></section>
       <div class="bj-foot"></div>
-      <p class="bj-rules">Dealer stands on 17 · A tie goes to the dealer</p>
+      <p class="bj-rules">Dealer stands on 17 · A tie goes to the dealer${cash ? ' · Blackjack pays 3 to 2' : ''}</p>
     </div>`;
     document.body.append(el);
     el.showPopover();
     el.addEventListener('click', e => {
+      const chip = e.target.closest('[data-chip]')?.dataset.chip;
+      if (chip && table) {
+        const most = table.wallet();
+        table.pick = chip === 'clear' ? 0 : chip === 'all' ? most : Math.min(most, table.pick + Number(chip));
+        sfx[chip === 'clear' ? 'undo' : 'chip']();
+        betBar();
+        return;
+      }
       const a = e.target.closest('[data-bj]')?.dataset.bj;
       if (!a) return;
       e.target.closest('.bj-foot').querySelectorAll('button').forEach(x => { x.disabled = true; });
-      send({ t: a });
+      send(a === 'bjBet' ? { t: a, amt: table.pick } : { t: a });
     });
-    table = { k: b.k, el, me: 0, dealer: 0, step: null, timer: null };
+    table = { k: b.k, el, me: 0, dealer: 0, step: null, timer: null, hand: b.hand ?? 1, pick: 0 };
   }
   const t = table, el = t.el;
+  t.wallet = wallet;
+  // Deal again: clear the felt for the next hand.
+  if ((b.hand ?? 1) !== t.hand) {
+    t.hand = b.hand ?? 1; t.me = 0; t.dealer = 0; t.step = null;
+    el.querySelectorAll('.bj-cards').forEach(r => { r.innerHTML = ''; });
+    el.querySelectorAll('.bj-n').forEach(n => { n.textContent = ''; });
+    el.classList.remove('won', 'lost');
+  }
+  if (cash) {
+    el.querySelector('.bj-bet').textContent = b.step !== 'bet' ? b.bet.toLocaleString() : mine ? t.pick.toLocaleString() : 'choosing';
+    el.querySelector('.bj-cash').textContent = wallet().toLocaleString();
+  }
   // Deal what's new: the player's cards first, then the dealer's, one at a time.
   const newMe = b.me.length - t.me, newDealer = b.dealer.length - t.dealer;
   if (newMe > 0 || newDealer > 0) {
@@ -70,7 +92,14 @@ export function syncTable(s, me, name, send) {
   if (t.step !== b.step) {
     t.step = b.step;
     const foot = el.querySelector('.bj-foot');
-    if (b.step === 'play') {
+    if (b.step === 'bet') {
+      t.pick = Math.min(t.pick || b.bet || 50, wallet());
+      foot.innerHTML = mine
+        ? `<div class="bj-chips">${[10, 50, 100, 500].map(v => `<button type="button" class="bj-chip c${v}" data-chip="${v}" aria-label="Add ${v}">${v}</button>`).join('')}<button type="button" class="bj-chip all" data-chip="all">All in</button><button type="button" class="bj-chip clear" data-chip="clear">Clear</button></div>
+           <button type="button" class="btn" data-bj="bjEnd">Leave table</button><button type="button" class="btn main bj-deal" data-bj="bjBet">Deal</button>`
+        : `<p>${who} is choosing a bet</p>`;
+      betBar();
+    } else if (b.step === 'play') {
       foot.innerHTML = mine
         ? '<button type="button" class="btn" data-bj="bjStand">Stand</button><button type="button" class="btn main" data-bj="bjHit">Hit</button>'
         : `<p>${who} is deciding</p>`;
@@ -79,6 +108,15 @@ export function syncTable(s, me, name, send) {
   } else if (b.step === 'play' && mine) {
     el.querySelectorAll('.bj-foot button').forEach(x => { x.disabled = false; });
   }
+}
+
+// Keep the Deal button and the bet shown in step with the chips picked.
+function betBar() {
+  if (!table) return;
+  const el = table.el, n = table.pick, b = el.querySelector('.bj-bet'), go = el.querySelector('.bj-deal');
+  if (!go) return; // Only the player's own screen shows the bet being picked.
+  if (b) b.textContent = n.toLocaleString();
+  { go.disabled = n < 10; go.textContent = n < 10 ? 'Pick a bet' : `Deal for ${n.toLocaleString()}`; }
 }
 
 function totals(b) {
@@ -91,7 +129,18 @@ function totals(b) {
 function result(b, mine, who) {
   if (!table || b.step !== 'done' || table.k !== b.k) return;
   const me = handValue(b.me), dl = handValue(b.dealer), won = b.result === 'win';
-  const head = won ? (mine ? 'You beat the dealer' : `${who} beats the dealer`) : me > 21 ? `Bust at ${me}` : me === dl ? `Tie at ${me} goes to the dealer` : `Dealer wins with ${dl}`;
+  const why = me > 21 ? `Bust at ${me}` : me === dl ? `Tie at ${me} goes to the dealer` : `Dealer wins with ${dl}`;
+  if (b.mode === 'cash') {
+    const natural = me === 21 && b.me.length === 2;
+    const head = won ? `${mine ? 'You win' : `${who} wins`} ${b.paid.toLocaleString()}` : `${mine ? 'You lose' : `${who} loses`} ${b.bet.toLocaleString()}`;
+    const sub = won ? (natural ? 'Blackjack pays 3 to 2.' : dl > 21 ? `Dealer busts at ${dl}.` : `${me} beats the dealer's ${dl}.`) + (mine ? ' Deal again or take the cash.' : '') : `${why}. The table closes.`;
+    const again = mine && won && (table.wallet() >= 10);
+    table.el.querySelector('.bj-foot').innerHTML = `<div class="bj-result ${won ? 'win' : 'lose'}" role="status"><strong>${head}</strong><p>${sub}</p></div>${mine && won ? `<button type="button" class="btn" data-bj="bjEnd">Leave table</button>${again ? '<button type="button" class="btn main" data-bj="bjAgain">Deal again</button>' : ''}` : ''}`;
+    table.el.classList.add(won ? 'won' : 'lost');
+    (won ? sfx.win : sfx.lose)();
+    return;
+  }
+  const head = won ? (mine ? 'You beat the dealer' : `${who} beats the dealer`) : why;
   const sub = won ? (dl > 21 ? `Dealer busts at ${dl}. ` : '') + (mine ? "You're out of the gravel. Roll when the table closes." : `${who} is out of the gravel.`)
     : mine ? 'You sit this turn out in the gravel.' : `${who} sits this turn out.`;
   const foot = table.el.querySelector('.bj-foot');

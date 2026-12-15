@@ -31,3 +31,13 @@
 .bj-rules { margin: 0; font-size: 12px; color: rgb(255 255 255 / .55); text-align: center; }
 @media (max-width: 520px) { .bj-table { padding: 14px 14px 12px; } .bj-card { width: 58px; height: 84px; margin-right: -10px; } .bj-card i { font-size: 27px; } .bj-cards { min-height: 86px; } .bj-foot .btn { flex: 1; } }
 @media (prefers-reduced-motion: reduce) { .bj-card, .bj-table, .bj-result { animation: none; } }
+.bj-stakes { display: flex; gap: 16px; font-size: 13px; color: rgb(255 255 255 / .72); }
+.bj-stakes b { color: #fff; font-variant-numeric: tabular-nums; }
+.bj-chips { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.bj-chip { min-width: 48px; height: 48px; padding: 0 10px; border: 3px dashed rgb(255 255 255 / .55); border-radius: 24px; background: #E9E4DA; color: #17171B; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 rgb(0 0 0 / .35); transition: transform .12s; }
+.bj-chip.c50 { background: #C3203A; color: #fff; } .bj-chip.c100 { background: #1E84BF; color: #fff; } .bj-chip.c500 { background: #2A2A30; color: #fff; }
+.bj-chip.all, .bj-chip.clear { border-style: solid; border-color: rgb(255 255 255 / .25); background: rgb(0 0 0 / .3); color: #fff; font-weight: 700; }
+.bj-chip:hover { transform: translateY(-2px); } .bj-chip:active { transform: translateY(1px); box-shadow: 0 1px 0 rgb(0 0 0 / .35); }
+.bj-chip:focus-visible, .bj .btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.bj-cards:empty::before { content: ''; width: 72px; height: 102px; border-radius: 9px; border: 2px dashed rgb(255 255 255 / .18); }
+@media (max-width: 520px) { .bj-cards:empty::before { width: 58px; height: 84px; } .bj-chip { min-width: 44px; height: 44px; } }
