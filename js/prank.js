@@ -125,13 +125,14 @@ function advert() {
   };
 }
 
-const thumb = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M2 21h4V9H2v12Zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3c0-.4-.2-.8-.4-1.1L13.2 1 6.6 7.6c-.4.3-.6.8-.6 1.4v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.8-1.2l3-7.1c.1-.2.2-.5.2-.7v-2Z"/></svg>`;
 function meme() {
   const src = MEMES[Math.floor(Math.random() * MEMES.length)];
-  const el = framed('meme', 'Special delivery', `<img src="${src}" alt="A meme">`, `<footer><button type="button" class="pk-thumb">${thumb}<span>Thumbs up</span></button></footer>`);
-  const b = $('.pk-thumb', el);
-  b.onclick = () => end('meme', el);
-  setTimeout(() => b.focus({ preventScroll: true }), 50);
+  const el = framed('meme', 'Special delivery', `<img src="${src}" alt="A meme"><button type="button" class="pk-close" aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`);
+  const close = () => { removeEventListener('keydown', esc); end('meme', el); };
+  const esc = e => { if (e.key === 'Escape') close(); };
+  $('.pk-close', el).onclick = close;
+  addEventListener('keydown', esc);
 }
 
 function video(src = VIDEO) {
@@ -153,9 +154,9 @@ export const PRANKS = {
   ping: { group: 'Sounds', name: 'Discord ping', note: 'Someone wants you', run: () => clip(SFX('discord-ping')) },
   notify: { group: 'Sounds', name: 'Discord notification', note: 'New message', run: () => clip(SFX('discord-notification')) },
   leave: { group: 'Sounds', name: 'Discord leave', note: 'Someone left the call', run: () => clip(SFX('discord-leave')) },
-  mystery: { group: 'Sounds', name: 'Mystery sound', note: 'About a second', run: () => clip(SFX('mystery-sound')) },
+  join: { group: 'Sounds', name: 'Discord join', note: 'Someone joined the call', run: () => clip(SFX('discord-join')) },
   cook: { group: 'Sounds', name: 'Let him cook', note: 'Just the audio', run: () => clip(VIDEO) },
-  meme: { group: 'Screens', name: 'Random meme', note: 'Until they give it a thumbs up', run: meme },
+  meme: { group: 'Screens', name: 'Random meme', note: 'Until they close it', run: meme },
   video: { group: 'Screens', name: 'Let him cook video', note: 'Pops up with sound', run: () => video(VIDEO) },
   ai: { group: 'Screens', name: 'AI meme video', note: 'Pops up with sound', run: () => video(AI) },
   epic: { group: 'Screens', name: 'Epic edit video', note: '20 seconds of battle', run: () => video(EPIC) },
