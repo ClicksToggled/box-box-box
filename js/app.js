@@ -8,6 +8,7 @@ import { wordmark } from './logo.js';
 import { runPrank, raceControl, PRANKS } from './prank.js';
 import { cheatPane } from './cheats.js';
 import { playAd, nextAd, watchAd, stopWatching } from './ads.js';
+import { syncTable } from './blackjack-ui.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -551,6 +552,7 @@ function render() {
   syncWheel(s);
   syncVote(s);
   syncAd(s);
+  syncTable(s, me, id => pl(s, id)?.name ?? 'A driver', send);
 }
 
 // ---------- Last-chance roulette ----------
@@ -712,8 +714,8 @@ function renderPanel() {
       head = s.again ? 'Doubles! Roll again' : 'Your turn';
       if (p.gravel) {
         head = 'Stuck in the gravel';
-        body = `<p>Roll a double, or watch a sponsor's ad for a free push. ${p.gravel === 1 ? `Otherwise you pay ${GRAVEL_FEE} after this roll.` : `${p.gravel} tries left.`}</p>`;
-        acts = (p.tows ? btn('tow', 'Use tow pass') : btn('marshals', `Pay ${costFor(s, me, GRAVEL_FEE)}`, false, p.cash < costFor(s, me, GRAVEL_FEE))) + btn('ad', 'Watch an ad') + btn('roll', 'Try a roll', true, false, icon.dice);
+        body = `<p>Roll a double, watch a sponsor's ad, or beat the dealer at blackjack for a free push. ${p.gravel === 1 ? `Otherwise you pay ${GRAVEL_FEE} after this roll.` : `${p.gravel} tries left.`}</p>`;
+        acts = (p.tows ? btn('tow', 'Use tow pass') : btn('marshals', `Pay ${costFor(s, me, GRAVEL_FEE)}`, false, p.cash < costFor(s, me, GRAVEL_FEE))) + btn('ad', 'Watch an ad') + btn('bjStart', 'Play a hand') + btn('roll', 'Try a roll', true, false, icon.dice);
       } else acts = btn('roll', 'Roll dice', true, false, icon.dice);
     } else { head = 'Your turn'; body = '<p>Build, trade or end your turn.</p>'; acts = btn('end', 'End turn', true); }
   } else {
@@ -954,7 +956,7 @@ function showTile(i) {
 function showHelp() {
   openTile = null;
   open(`${closeBtn}<h2>How to play</h2><ul class="help">
-    <li><b>Roll and race.</b> Land on an unowned place to buy it, or send it to auction. Roll a double and you go again, but three in a row puts you in the gravel.</li>
+    <li><b>Roll and race.</b> Land on an unowned place to buy it, or send it to auction. Roll a double and you go again, but three in a row puts you in the gravel. To get out, roll a double, pay the marshals, watch a sponsor's ad, or beat the dealer at blackjack (lose the hand and you sit the turn out).</li>
     <li><b>Charge rent.</b> Others pay you when they land on your places. Own a whole set and the base rent doubles.</li>
     <li><b>Build.</b> With a full set, add up to four grandstands and then a pit complex. Select any of your places to build, sell or mortgage.</li>
     <li><b>Watch the weather.</b> It changes every round. On a dry track, street circuits (Night, City and Park Streets) charge 50% more and tyre depots charge half. On a wet track, tyre depots charge double and street circuits half.</li>

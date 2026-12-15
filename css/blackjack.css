@@ -1,0 +1,33 @@
+/* The blackjack table in the gravel: a felt table over the blurred race, the same for the player and everyone watching */
+.bj { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; display: grid; place-items: center; background: rgb(6 6 10 / .5); backdrop-filter: blur(10px) saturate(.85); -webkit-backdrop-filter: blur(10px) saturate(.85); color: var(--text); overflow: auto; }
+.bj.bj-watching { pointer-events: none; background: rgb(6 6 10 / .34); }
+.bj.bj-watching .bj-table { pointer-events: auto; }
+.bj.out { opacity: 0; transition: opacity .25s; }
+.bj-table { position: relative; width: min(560px, 100%); display: grid; gap: 14px; padding: 18px 22px 16px; border-radius: 22px; background: radial-gradient(120% 90% at 50% 0%, #17533F 0%, #0E3529 60%, #0A271F 100%); box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 0 0 7px #2A1A12, 0 0 0 8px rgb(255 255 255 / .08), 0 40px 90px rgb(0 0 0 / .6); animation: bj-in .42s cubic-bezier(.2, 1.2, .4, 1); }
+@keyframes bj-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+.bj-table header { display: flex; align-items: center; gap: 10px; }
+.bj-table header p { margin: 0; font-size: 14px; font-weight: 600; color: rgb(255 255 255 / .86); }
+.bj-tag { flex: none; padding: 3px 9px; border-radius: 2px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.bj-hand h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: rgb(255 255 255 / .72); }
+.bj-n { padding: 1px 8px; border-radius: 10px; background: rgb(0 0 0 / .32); color: #fff; font-variant-numeric: tabular-nums; }
+.bj-n:empty { display: none; }
+.bj-cards { display: flex; min-height: 104px; }
+.bj-card { --d: 0ms; position: relative; flex: none; width: 72px; height: 102px; margin-right: -12px; display: grid; place-items: center; border-radius: 9px; background: #FBFAF6; color: #17171B; box-shadow: 0 1px 0 rgb(255 255 255 / .6) inset, 0 6px 14px rgb(0 0 0 / .35); animation: bj-deal .38s cubic-bezier(.2, 1.15, .4, 1) var(--d) both; }
+.bj-card.still { animation: none; }
+.bj-card.red { color: #C8102E; }
+.bj-card b { position: absolute; top: 6px; left: 8px; font-size: 17px; font-weight: 800; line-height: 1; }
+.bj-card b.flip { top: auto; left: auto; bottom: 6px; right: 8px; transform: rotate(180deg); }
+.bj-card i { font-style: normal; font-size: 34px; line-height: 1; }
+.bj-card.back { background: repeating-linear-gradient(45deg, #B30F1C 0 6px, #8E0A15 6px 12px); box-shadow: 0 0 0 3px #FBFAF6 inset, 0 6px 14px rgb(0 0 0 / .35); }
+@keyframes bj-deal { from { opacity: 0; transform: translate(80px, -60px) rotate(14deg) scale(.9); } }
+.bj-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; min-height: 48px; flex-wrap: wrap; }
+.bj-foot p { margin: 0; color: rgb(255 255 255 / .78); font-weight: 600; }
+.bj-foot .btn { min-width: 110px; min-height: 44px; }
+.bj-result { flex: 1 1 220px; display: grid; gap: 2px; padding: 10px 14px; border-radius: 12px; background: rgb(0 0 0 / .3); animation: bj-in .3s ease-out; }
+.bj-result strong { font-size: 18px; }
+.bj-result p { font-size: 13px; font-weight: 500; }
+.bj-result.win strong { color: var(--good); }
+.bj-result.lose strong { color: var(--bad); }
+.bj-rules { margin: 0; font-size: 12px; color: rgb(255 255 255 / .55); text-align: center; }
+@media (max-width: 520px) { .bj-table { padding: 14px 14px 12px; } .bj-card { width: 58px; height: 84px; margin-right: -10px; } .bj-card i { font-size: 27px; } .bj-cards { min-height: 86px; } .bj-foot .btn { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .bj-card, .bj-table, .bj-result { animation: none; } }

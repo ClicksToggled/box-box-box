@@ -11,6 +11,7 @@ const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
 export const BID_TIME = 9000;
 // A minute to place a roulette bet; the spin's animation and result take about seven and a half seconds.
 export const BET_TIME = 60000, SPIN_TIME = 8500, VOTE_TIME = 30000;
+export const BJ_TIME = 30000, BJ_SHOW = 3200;
 
 // Seats are public; the key that claims one is not. Only its hash is shared.
 export function hash(str) {
@@ -248,7 +249,7 @@ export class Room {
     if (s.phase !== 'play' || !total) { s.clock = null; this.turnKey = null; return; }
     const key = `${s.round}:${s.turn}:${s.doubles}`;
     if (key !== this.turnKey) { this.turnKey = key; this.deadline = now + total; this.paused = 0; }
-    if (s.auction || s.watching || s.roulette || s.vote) this.paused ||= now;
+    if (s.auction || s.watching || s.roulette || s.vote || s.bj) this.paused ||= now;
     else if (this.paused) { this.deadline += now - this.paused; this.paused = 0; }
     const left = Math.max(0, this.deadline - (this.paused || now));
     s.clock = { left, total };
@@ -290,6 +291,17 @@ export class Room {
       this.ballot = ballot;
       clearTimeout(this.teller);
       if (s.vote) this.teller = setTimeout(() => { voteTimeUp(s); this.publish(); }, VOTE_TIME);
+    }
+    // Blackjack: thirty seconds to decide (three if the player has left), then they stand. A finished hand
+    // stays on the table long enough for everyone to see the dealer's cards.
+    const hand = s.bj ? `${s.bj.k}:${s.bj.step}:${s.bj.me.length}` : null;
+    if (hand !== this.hand) {
+      this.hand = hand;
+      clearTimeout(this.dealer);
+      if (s.bj) {
+        const b = s.bj, wait = b.step === 'done' ? BJ_SHOW + 400 * b.dealer.length : pl(s, b.id)?.away ? 3000 : BJ_TIME;
+        this.dealer = setTimeout(() => { if (s.bj?.k === b.k) this.handle(b.id, { t: b.step === 'done' ? 'bjEnd' : 'bjStand' }); }, wait);
+      }
     }
     const next = autoMove(s, p => this.drivesItself(p), { ...this.memo });
     if (!next) return;

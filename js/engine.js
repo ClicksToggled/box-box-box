@@ -261,7 +261,7 @@ const rest = s => { s.step = s.again ? 'roll' : 'end'; };
 
 function nextTurn(s) {
   if (s.phase !== 'play') return;
-  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null; s.watching = null; s.adSrc = null;
+  s.doubles = 0; s.again = false; s.step = 'roll'; s.dice = null; s.watching = null; s.adSrc = null; s.bj = null;
   do {
     s.turn++;
     if (s.turn >= s.players.length) {
@@ -309,6 +309,8 @@ function bust(s, p) {
   const was = cur(s) === p, to = s.debts.find(d => d.from === p.id)?.to;
   const heir = to && !pl(s, to).out ? pl(s, to) : null;
   p.out = true; p.gravel = 0;
+  if (s.bj?.id === p.id) s.bj = null;
+  if (s.watching === p.id) { s.watching = null; s.adSrc = null; }
   if (s.roulette?.by === p.id) { s.roulette = null; if (s.casino) nextGo(s); }
   for (const i of tilesOf(s, p.id)) {
     const o = s.own[i];
@@ -370,6 +372,26 @@ export function cantMortgage(s, id, i) {
   return null;
 }
 
+// ---------- Blackjack ----------
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
+const deal = () => RANKS[rnd(13)] + 'shdc'[rnd(4)];
+// The best total for a hand: an ace counts 11 unless that would bust it.
+export function handValue(cards) {
+  let n = 0, aces = 0;
+  for (const c of cards) { const r = c[0]; n += r === 'A' ? 11 : 'TJQK'.includes(r) ? 10 : Number(r); if (r === 'A') aces++; }
+  while (n > 21 && aces--) n -= 10;
+  return n;
+}
+function bjFinish(s, p) {
+  const b = s.bj, mine = handValue(b.me);
+  // The dealer only plays when there's something to beat, and stands on any 17.
+  if (mine <= 21) while (handValue(b.dealer) < 17) b.dealer.push(deal());
+  if (b.dealer.length < 2) b.dealer.push(deal());
+  const theirs = handValue(b.dealer);
+  b.result = mine <= 21 && (theirs > 21 || mine > theirs) ? 'win' : 'lose';
+  b.step = 'done';
+}
+
 function blocked(s, p, step) {
   if (cur(s) !== p) return "It's not your turn.";
   if (s.debts.length) return 'A debt has to be settled first.';
@@ -406,7 +428,7 @@ const MOVES = {
     if (s.players.length < 2) return 'You need at least 2 players.';
     for (let i = s.players.length - 1; i > 0; i--) { const j = rnd(i + 1); [s.players[i], s.players[j]] = [s.players[j], s.players[i]]; }
     for (const q of s.players) Object.assign(q, { cash: s.settings.cash, pos: 0, gravel: 0, tows: 0, out: false, spun: false });
-    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [], vote: null, casino: null, casinoAt: 0 });
+    Object.assign(s, { phase: 'play', own: {}, turn: 0, round: 1, step: 'roll', again: false, doubles: 0, dice: null, pot: 0, used: [], debts: [], trades: [], auction: null, winner: null, log: [], roulette: null, spins: [], vote: null, casino: null, casinoAt: 0, bj: null, watching: null, adSrc: null });
     say(s, 'info', 'The lights go out and the race is on.');
     if (s.settings.weather) say(s, 'weather', `${WEATHER[0].name}. ${WEATHER[0].note}`);
     s.fx.push({ t: 'start' });
@@ -433,6 +455,36 @@ const MOVES = {
     }
     rest(s);
     move(s, p, sum, sum);
+  },
+  // Blackjack in the gravel: one hand against the dealer instead of a roll. Beat the dealer and you're pushed out and
+  // roll as normal; lose (a tie goes to the dealer) and it counts as a missed roll, so you sit the turn out.
+  // Cards come from an endless shoe, drawn only when they're turned over, so nobody can peek at the next one.
+  bjStart(s, p) {
+    const e = blocked(s, p, 'roll'); if (e) return e;
+    if (!p.gravel) return "You're not in the gravel.";
+    if (s.watching) return 'Finish the ad first.';
+    s.bjN = (s.bjN || 0) + 1;
+    s.bj = { id: p.id, k: s.bjN, me: [deal(), deal()], dealer: [deal()], step: 'play', result: null };
+    say(s, 'info', 'sits down at the blackjack table to get out of the gravel.', p.id);
+    if (handValue(s.bj.me) === 21) bjFinish(s, p);
+  },
+  bjHit(s, p) {
+    if (s.bj?.id !== p.id || s.bj.step !== 'play') return "You're not at the table.";
+    s.bj.me.push(deal());
+    if (handValue(s.bj.me) >= 21) bjFinish(s, p);
+  },
+  bjStand(s, p) {
+    if (s.bj?.id !== p.id || s.bj.step !== 'play') return "You're not at the table.";
+    bjFinish(s, p);
+  },
+  bjEnd(s, p) {
+    const b = s.bj;
+    if (b?.id !== p.id || b.step !== 'done') return "The hand isn't over yet.";
+    s.bj = null;
+    if (b.result === 'win') { p.gravel = 0; say(s, 'good', 'beats the dealer and gets a push out of the gravel.', p.id); return; }
+    if (--p.gravel === 0) { say(s, 'bad', `loses the hand and pays the marshals ${GRAVEL_FEE} for a push out of the gravel.`, p.id); owe(s, p.id, null, GRAVEL_FEE, true); }
+    else say(s, 'bad', 'loses the hand and sits this turn out in the gravel.', p.id);
+    s.step = 'end';
   },
   marshals(s, p) {
     const e = blocked(s, p, 'roll'); if (e) return e;
@@ -789,6 +841,8 @@ const CHEATS = {
 const ANYTIME = ['color', 'settings', 'addBot', 'kick', 'start', 'rematch'];
 // While the roulette is open the rest of the game waits.
 const AT_THE_WHEEL = [...ANYTIME, 'rlLeave', 'rlSpin', 'rlEnd', 'vote'];
+// While a blackjack hand is being played, only the hand moves on.
+const AT_THE_TABLE = [...ANYTIME, 'bjHit', 'bjStand', 'bjEnd'];
 
 // Applies one move. Returns an error message, or null if it went through.
 export function act(s, id, a) {
@@ -797,6 +851,7 @@ export function act(s, id, a) {
   if (!ANYTIME.includes(a.t) && (s.phase !== 'play' || p.out)) return "You can't do that right now.";
   if ('i' in a && !isInt(a.i)) return 'Unknown space.';
   if ((s.roulette || s.vote) && !AT_THE_WHEEL.includes(a.t)) return s.vote ? 'Wait for the vote.' : 'Wait for the roulette spin.';
+  if (s.bj && !AT_THE_TABLE.includes(a.t)) return 'Wait for the blackjack hand to finish.';
   s.fx = [];
   return MOVES[a.t](s, p, a) || null;
 }

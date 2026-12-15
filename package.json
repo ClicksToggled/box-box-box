@@ -1,1 +1,1 @@
-{ "name": "box-box-box", "private": true, "type": "module", "scripts": { "test": "node test/simulate.js && node test/roulette.js && node test/cheats.js" } }
+{ "name": "box-box-box", "private": true, "type": "module", "scripts": { "test": "node test/simulate.js && node test/roulette.js && node test/cheats.js && node test/blackjack.js" } }
