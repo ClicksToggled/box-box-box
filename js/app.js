@@ -458,7 +458,7 @@ function buildBoard() {
 }
 // The board is styled as Paddock Glow (css/boards.css).
 document.documentElement.dataset.board = 'paddock-glow';
-document.documentElement.classList.add('calm');
+document.documentElement.classList.add('calm', 'pro'); // pro: the quieter game screen (css/pro.css)
 
 function soundButton() {
   const bar = $('[data-volume]'), v = sound.on ? sound.vol : 0;

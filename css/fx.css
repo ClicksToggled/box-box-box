@@ -196,4 +196,4 @@ html { transition: --turnlight 1.4s ease; }
   .calm .tile:is(.left, .right) .icon { width: 14px; height: 14px; }
 }
 .tile.owned.mortgaged > .own-band { opacity: 1; }
-.tile.owned:is(.left, .right) > b { font-size: .92em; letter-spacing: -.01em; }
+.tile.owned:is(.left, .right) > b { font-size: max(9px, 1.17cqw); }

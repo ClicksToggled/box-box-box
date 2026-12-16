@@ -1,0 +1,57 @@
+/* A quieter, more finished game screen (html.pro). The board's language carries into the panel:
+   dark surfaces, one hairline, and each driver's colour as a strip, like an owned place. */
+html.pro { --surface: #121319; --raised: #191A22; --hair: rgb(255 255 255 / .07); --soft: rgb(255 255 255 / .62); }
+
+/* Top bar: one dark strip with a hairline; the weather keeps its name, its rule lives on the board */
+.pro .bar { background: rgb(9 9 14 / .82); box-shadow: inset 0 -1px 0 var(--hair); backdrop-filter: blur(10px); }
+.pro .skynote { display: none; }
+.pro #sky .round { margin-right: 6px; padding: 4px 10px; border-radius: 99px; background: rgb(255 255 255 / .07); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pro .skyname { font-weight: 600; }
+.pro #status { font-weight: 600; font-size: 13px; color: var(--soft); padding: 4px 10px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--hair); }
+.pro #status.lost { color: #FF8A8A; box-shadow: inset 0 0 0 1px rgb(255 90 90 / .4); }
+.pro .bar .slide input { width: 96px; }
+
+/* Side panel on the board's surface, one hairline between it and the board */
+.pro aside { background: var(--surface); box-shadow: inset 1px 0 0 var(--hair); }
+.pro aside > section { border-bottom-color: var(--hair); padding: 14px 16px; }
+.pro aside h3, .pro .talk h3 { font-size: 13px; font-weight: 600; color: var(--soft); letter-spacing: .01em; margin-bottom: 10px; }
+.pro .talk h3 { padding: 14px 16px 0; }
+.pro #places p, .pro #log > p:only-child { color: rgb(255 255 255 / .45); font-size: 13px; }
+.pro #log { padding: 8px 16px; }
+.pro #chat { border-top-color: var(--hair); padding: 10px 12px; }
+.pro #chat input { background: var(--raised); border: 1px solid var(--hair); border-radius: 10px; }
+.pro #chat input:focus { border-color: rgb(255 255 255 / .28); outline: none; }
+
+/* Standings: dark rows with the driver's colour as a strip on the left, cash in plain white figures */
+.pro #seats { padding: 12px 12px 10px; }
+.pro #seats ol { gap: 6px; }
+.pro .seat, .pro .seat.tall { color: #fff; background: var(--raised); border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--hair); }
+.pro .seat::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
+.pro .seat .rank, .pro .tall .rank { width: 34px; padding-left: 5px; font: 600 15px/1 'Bricolage Grotesque', sans-serif; color: rgb(255 255 255 / .45); background: none; font-variant-numeric: tabular-nums; }
+.pro .seat.turn { outline: 0; background: color-mix(in srgb, var(--c) 16%, var(--raised)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 70%, #fff 30%); }
+.pro .seat.turn .rank { color: #fff; }
+.pro .tall .mug { margin-right: 4px; }
+.pro .crest { color: #fff; opacity: .9; }
+.pro .who b { font-weight: 700; letter-spacing: .01em; }
+.pro .who span { color: var(--soft); font-weight: 500; }
+.pro .seat.turn .who span { color: #fff; }
+.pro .sets i { border-radius: 3px; background: rgb(255 255 255 / .1); color: #fff; border-bottom: 0; box-shadow: inset 0 -3px 0 var(--c); }
+.pro .sets i.full { background: var(--c); color: #fff; box-shadow: none; }
+.pro .purse, .pro .tall .purse { color: #fff; background: none; clip-path: none; padding-left: 4px; }
+.pro .purse strong { font-weight: 700; }
+.pro .purse small { color: rgb(255 255 255 / .45); font-weight: 500; text-transform: none; }
+.pro .purse .iconbtn { color: var(--soft); border-radius: 8px; } .pro .purse .iconbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
+.pro .float { background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
+
+/* Board: the empty parking boxes on Start Line read as a sketch, so they go faint */
+.pro .bay.home { opacity: .28; }
+.pro .bay.podium { opacity: .7; }
+
+/* Phone: the panel under the board gets the same surface and tabs */
+@media (max-width: 640px) {
+  .pro #seats { padding: 8px; } .pro #seats ol { gap: 4px; }
+  .pro .seat::before { width: 4px; }
+  .pro .tabs [aria-selected=true] { background: var(--raised); }
+  .pro #prompt, .pro #feed { background: var(--surface); }
+}
+.pro aside .talk { padding: 0; }
