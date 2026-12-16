@@ -170,7 +170,7 @@
 
 /* Phones: smaller gaps and badges, so the spaces keep their room */
 @media (max-width: 640px) {
-  .calm .tile { margin: 1px; }
+  .calm .tile { margin: 1px; overflow: visible; }
   .calm .tile .owner { margin: 0; padding: 0 2px; min-height: 0; border-radius: 3px; }
   [data-board^=paddock] .tile:not(.corner) .flag { width: 15px; height: 15px; padding: 2px; box-shadow: 0 0 0 2px var(--bd); }
   [data-board=paddock-roomy] .tile { margin: 1px; }

@@ -1,0 +1,199 @@
+/* Board effects (js/fx.js): purchases, rain and the backdrop. Each is picked on <html>. */
+
+/* ================= Purchases ================= */
+.bfx { position: fixed; z-index: 40; pointer-events: none; }
+.bfx .helmet { width: 1.6em; height: 1.6em; flex: none; }
+
+/* Name tag: slides out of the tile towards the middle, then fades */
+.bfx-tag { display: grid; }
+.bfx-tag span { position: absolute; display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 5px; border-radius: 99px; background: var(--c); color: #fff; font: 600 13px/1.2 'Bricolage Grotesque', sans-serif; white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / .45), inset 0 0 0 1px rgb(255 255 255 / .25); text-shadow: 0 1px 2px rgb(0 0 0 / .4); animation: tag 2.5s cubic-bezier(.2,.8,.2,1) both; }
+.bfx-tag b { font-weight: 800; margin-right: .3em; }
+.bfx-tag .helmet { width: 22px; height: 22px; }
+.bfx-tag.top span { top: calc(100% + 8px); left: 50%; --from: -50% -14px; --to: -50% 0; }
+.bfx-tag.bottom span { bottom: calc(100% + 8px); left: 50%; --from: -50% 14px; --to: -50% 0; }
+.bfx-tag.left span { left: calc(100% + 8px); top: 50%; --from: -14px -50%; --to: 0 -50%; }
+.bfx-tag.right span { right: calc(100% + 8px); top: 50%; --from: 14px -50%; --to: 0 -50%; }
+.bfx-tag.corner span { top: 50%; left: 50%; --from: -50% -40%; --to: -50% -50%; }
+@keyframes tag {
+  0% { translate: var(--from); scale: .7; opacity: 0; }
+  14% { translate: var(--to); scale: 1; opacity: 1; }
+  82% { translate: var(--to); scale: 1; opacity: 1; }
+  100% { translate: var(--to); scale: .96; opacity: 0; }
+}
+
+/* Sold stamp: slams onto the tile in the buyer's colour */
+.bfx-stamp { display: grid; place-items: center; }
+.bfx-stamp span { display: flex; align-items: center; gap: .3em; padding: .15em .5em; border: 3px solid var(--c); border-radius: 8px; background: rgb(10 10 14 / .78); color: #fff; font: 800 clamp(11px, 1.6cqw, 18px)/1 'Bricolage Grotesque', sans-serif; letter-spacing: .06em; box-shadow: 0 0 0 2px rgb(0 0 0 / .4), 0 0 18px var(--c); animation: stamp 1.8s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes stamp {
+  0% { scale: 2.4; rotate: -16deg; opacity: 0; }
+  18% { scale: 1; rotate: -8deg; opacity: 1; }
+  78% { scale: 1; rotate: -8deg; opacity: 1; }
+  100% { scale: .9; rotate: -8deg; opacity: 0; }
+}
+
+/* Colour sweep: the buyer's colour floods the tile from the edge facing the middle */
+.bfx-sweep { display: grid; place-items: center; border-radius: .8cqw; background: linear-gradient(var(--c), color-mix(in srgb, var(--c) 70%, #000)); animation: sweep 1.5s cubic-bezier(.3,.8,.3,1) both; }
+.bfx-sweep .helmet { width: 52%; height: 52%; max-width: 46px; max-height: 46px; animation: sweepLid 1.5s ease-out both; }
+.bfx-sweep.top { --from: inset(100% 0 0 0 round .8cqw); } .bfx-sweep.bottom { --from: inset(0 0 100% 0 round .8cqw); }
+.bfx-sweep.left { --from: inset(0 0 0 100% round .8cqw); } .bfx-sweep.right { --from: inset(0 100% 0 0 round .8cqw); }
+.bfx-sweep.corner { --from: inset(50% 50% 50% 50% round .8cqw); }
+@keyframes sweep { 0% { clip-path: var(--from); opacity: 1; } 30% { clip-path: inset(0 0 0 0 round .8cqw); opacity: 1; } 70% { opacity: .95; } 100% { clip-path: inset(0 0 0 0 round .8cqw); opacity: 0; } }
+@keyframes sweepLid { 0%, 20% { scale: .3; opacity: 0; } 40% { scale: 1.1; opacity: 1; } 55%, 75% { scale: 1; opacity: 1; } 100% { opacity: 0; } }
+
+/* Sonar rings: three rings of the buyer's colour spread out from the tile */
+.bfx-sonar i { position: absolute; inset: 0; border-radius: .9cqw; border: 3px solid var(--c); opacity: 0; animation: sonar 1.2s cubic-bezier(.2,.7,.3,1) both; }
+.bfx-sonar i:nth-child(2) { animation-delay: .22s; } .bfx-sonar i:nth-child(3) { animation-delay: .44s; }
+.bfx-sonar::before { content: ''; position: absolute; inset: 0; border-radius: .8cqw; background: var(--c); animation: flash 1.2s ease-out both; }
+@keyframes sonar { 0% { scale: .9; opacity: 1; } 100% { scale: 1.7; opacity: 0; } }
+@keyframes flash { 0% { opacity: .55; } 100% { opacity: 0; } }
+
+/* Chequered flag: a band of checks waves across, leaving the tile ringed in the buyer's colour */
+.bfx-chequer { border-radius: .8cqw; overflow: hidden; box-shadow: inset 0 0 0 3px var(--c), 0 0 14px var(--c); animation: ring 1.4s ease-out both; }
+.bfx-chequer::before { content: ''; position: absolute; inset: 0; background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 10px 10px; -webkit-mask: linear-gradient(100deg, transparent 35%, #000 45% 55%, transparent 65%) 0 0 / 300% 100% no-repeat; mask: linear-gradient(100deg, transparent 35%, #000 45% 55%, transparent 65%) 0 0 / 300% 100% no-repeat; animation: wave .9s ease-in-out both; opacity: .9; }
+@keyframes wave { from { -webkit-mask-position: 100% 0; mask-position: 100% 0; } to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+@keyframes ring { 0%, 40% { box-shadow: inset 0 0 0 0 var(--c); } 55%, 80% { box-shadow: inset 0 0 0 3px var(--c), 0 0 14px var(--c); } 100% { box-shadow: inset 0 0 0 3px transparent; } }
+
+/* Spotlight: the board dims for a moment around the place that was bought */
+.bfx-spot { z-index: 39; border-radius: 1.4cqw; background: rgb(4 4 8 / .62); -webkit-mask: radial-gradient(circle at var(--x) var(--y), transparent var(--r), #000 calc(var(--r) + 40px)); mask: radial-gradient(circle at var(--x) var(--y), transparent var(--r), #000 calc(var(--r) + 40px)); animation: spot 1.5s ease both; }
+@keyframes spot { 0% { opacity: 0; } 20%, 70% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Badge flip: the circuit badge spins and the buyer's helmet pops out of it */
+.bfx-badge { display: grid; place-items: center; }
+.bfx-badge .helmet { width: 150%; height: 150%; animation: lidPop 1.4s cubic-bezier(.2,1.3,.4,1) both; filter: drop-shadow(0 3px 6px rgb(0 0 0 / .6)); }
+@keyframes lidPop { 0%, 25% { scale: 0; translate: 0 0; opacity: 0; } 45% { scale: 1; translate: 0 -60%; opacity: 1; } 75% { scale: 1; translate: 0 -60%; opacity: 1; } 100% { scale: .4; translate: 0 0; opacity: 0; } }
+
+/* Helmet flight */
+.bfx-fly { transform-origin: 0 0; }
+.bfx-fly .helmet { width: 100%; height: 100%; filter: drop-shadow(0 6px 10px rgb(0 0 0 / .6)); }
+
+/* ================= Rain ================= */
+.rainfx { grid-area: 1 / 1 / -1 / -1; position: relative; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; container-type: size; opacity: 0; transition: opacity 1.2s; }
+.rainfx i { position: absolute; display: none; }
+:is(.rainy, [data-weather="2"]) .rainfx { opacity: 1; }
+/* The old stripes only show when "Today" is picked */
+html:not([data-rain=stripes]) .board::before { display: none; }
+[data-rain=stripes] .rainy .board::before { opacity: 1; animation: rain 14s linear infinite; }
+
+/* Falling drops: small soft drops fall the whole height of the board, behind the spaces */
+[data-rain=drops] .rainfx i { display: block; left: var(--x); top: -3%; width: calc(.32cqw * var(--s)); height: calc(1.3cqw * var(--s)); border-radius: 50%; background: linear-gradient(transparent, rgb(200 228 255 / .75)); animation: fall calc(var(--t) * 1.5s) linear var(--d) infinite; }
+@keyframes fall { from { translate: 0 0; } to { translate: -4cqw 106cqh; } }
+
+/* Fine streaks: quick, thin and faint, slightly slanted */
+[data-rain=streaks] .rainfx i { display: block; left: var(--x); top: -10%; width: 1.5px; height: calc(6cqh * var(--s)); rotate: 10deg; background: linear-gradient(transparent, rgb(210 232 255 / .75)); animation: fall calc(var(--t) * .8s) linear var(--d) infinite; }
+
+/* Puddle ripples: rings open on the tarmac and fade */
+[data-rain=ripples] .rainfx i { display: block; left: var(--x); top: var(--y); width: calc(3.6cqw * var(--s)); aspect-ratio: 2.6; margin: calc(-.7cqw * var(--s)) 0 0 calc(-1.8cqw * var(--s)); border-radius: 50%; border: 1px solid rgb(190 220 255 / .55); animation: ripple calc(var(--t) * 2.2s) ease-out var(--d) infinite; }
+@keyframes ripple { 0% { scale: .1; opacity: 0; } 10% { opacity: 1; } 100% { scale: 1.3; opacity: 0; } }
+[data-rain=ripples] :is(.rainy, [data-weather="2"]) .rainfx { background: linear-gradient(rgb(60 110 150 / .12), rgb(60 110 150 / .2)); }
+
+/* Wet sheen: no falling rain; the spaces turn glossy and a reflection runs across the board */
+[data-rain=sheen] :is(.rainy, [data-weather="2"]) .rainfx { background: linear-gradient(rgb(40 90 130 / .14), rgb(40 90 130 / .24)); }
+[data-rain=sheen] .rainfx::before { content: ''; position: absolute; inset: -20%; background: linear-gradient(105deg, transparent 40%, rgb(200 230 255 / .12) 48%, rgb(200 230 255 / .2) 50%, rgb(200 230 255 / .12) 52%, transparent 60%); animation: glint 6s ease-in-out infinite; }
+@keyframes glint { from { translate: -60% 0; } to { translate: 60% 0; } }
+[data-rain=sheen] :is(.rainy, [data-weather="2"]) .tile { box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 -1.2cqw 1.6cqw -1cqw rgb(150 200 240 / .35); }
+
+/* Spray and mist: slow drifting spray over the tarmac, with a few faint streaks */
+[data-rain=mist] .rainfx::before, [data-rain=mist] .rainfx::after { content: ''; position: absolute; inset: -30%; background: radial-gradient(30% 25% at 30% 40%, rgb(170 200 225 / .22), transparent 70%), radial-gradient(35% 30% at 70% 65%, rgb(170 200 225 / .18), transparent 70%); filter: blur(12px); animation: drift 18s ease-in-out infinite alternate; }
+[data-rain=mist] .rainfx::after { animation-duration: 26s; animation-direction: alternate-reverse; opacity: .8; }
+@keyframes drift { from { translate: -10% -3%; } to { translate: 10% 3%; } }
+[data-rain=mist] .rainfx i:nth-child(3n) { display: block; left: var(--x); top: -10%; width: 1px; height: calc(4cqh * var(--s)); rotate: 10deg; background: linear-gradient(transparent, rgb(200 226 255 / .3)); animation: fall calc(var(--t) * 1s) linear var(--d) infinite; }
+
+@media (prefers-reduced-motion: reduce) { .rainfx i, .rainfx::before, .rainfx::after { animation: none !important; } .rainfx i { display: none !important; } }
+
+/* ================= Backdrops ================= */
+@property --turnlight { syntax: '<color>'; inherits: true; initial-value: #E10614; }
+html { transition: --turnlight 1.4s ease; }
+[data-bg]:not([data-bg=today]) body::before { transition: background .6s; }
+
+/* Pit lane: near black with one soft red light from above */
+[data-bg=pitlane] body::before { background:
+  radial-gradient(55% 40% at 50% -8%, rgb(225 6 20 / .32), transparent 70%),
+  radial-gradient(40% 35% at 100% 105%, rgb(60 90 120 / .22), transparent 70%),
+  linear-gradient(#0D0D12, #08080B); }
+
+/* Turn light: the light from above takes the colour of whoever's turn it is */
+[data-bg=turn] body::before { background:
+  radial-gradient(60% 45% at 50% -10%, color-mix(in srgb, var(--turnlight) 45%, transparent), transparent 72%),
+  radial-gradient(50% 40% at 50% 115%, color-mix(in srgb, var(--turnlight) 14%, transparent), transparent 70%),
+  linear-gradient(#0D0D12, #08080B); }
+
+/* Circuit map: one of the game's circuits drawn huge and faint behind everything */
+[data-bg=circuit] body::before { background:
+  var(--circuit) 50% 50% / min(160vw, 220vh) auto no-repeat,
+  radial-gradient(50% 40% at 50% -5%, rgb(225 6 20 / .25), transparent 70%),
+  linear-gradient(#0E0E13, #08080B); }
+
+/* Asphalt: dark grey tarmac grain with a soft vignette */
+[data-bg=asphalt] body::before { background:
+  radial-gradient(120% 90% at 50% 30%, transparent 40%, rgb(0 0 0 / .6)),
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+  linear-gradient(#17181C, #0E0F12); }
+
+/* Night race: floodlights in the distance over a deep navy sky */
+[data-bg=night] body::before { background:
+  radial-gradient(3px 3px at 12% 9%, rgb(255 244 220 / .9), transparent), radial-gradient(3px 3px at 19% 7%, rgb(255 244 220 / .8), transparent),
+  radial-gradient(3px 3px at 26% 10%, rgb(255 244 220 / .9), transparent), radial-gradient(3px 3px at 74% 8%, rgb(255 244 220 / .9), transparent),
+  radial-gradient(3px 3px at 81% 10%, rgb(255 244 220 / .8), transparent), radial-gradient(3px 3px at 88% 7%, rgb(255 244 220 / .9), transparent),
+  radial-gradient(18% 14% at 19% 8%, rgb(255 230 190 / .16), transparent 70%), radial-gradient(18% 14% at 81% 8%, rgb(255 230 190 / .16), transparent 70%),
+  linear-gradient(#0B1426, #070A12 55%, #050507); }
+
+/* Carbon: a fine carbon-fibre weave under a soft red glow */
+[data-bg=carbon] body::before { background:
+  radial-gradient(55% 40% at 50% -8%, rgb(225 6 20 / .28), transparent 70%),
+  linear-gradient(45deg, #121217 25%, transparent 25% 75%, #121217 75%) 0 0 / 8px 8px,
+  linear-gradient(45deg, #121217 25%, #0C0C10 25% 75%, #121217 75%) 4px 4px / 8px 8px; }
+
+/* The game's top bar follows the darker backdrops */
+[data-bg]:not([data-bg=today]) .bar { background: linear-gradient(90deg, rgb(8 8 13 / .7), rgb(8 8 13 / .35)); }
+
+/* ================= Who owns a place ================= */
+/* An owned place: the edge facing the middle becomes a strip in the owner's colour, under the circuit badge,
+   and the rest of the tile goes plain so the owner's colour is the only colour on it. What they paid stays above. */
+.own-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tile .own-band { position: absolute; z-index: 0; pointer-events: none; background: linear-gradient(var(--o), color-mix(in srgb, var(--o) 80%, #000)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22); }
+.tile.owned > :not(.own-band, .flag) { position: relative; z-index: 1; }
+.tile.owned .stands { position: relative; inset: auto; top: auto; margin-bottom: .1cqw; }
+.tile .owner { display: none; }
+.tile.owned:not(.corner) { --strip: 4.2cqw; background: #191A22; }
+.tile.owned:is(.left, .right) { --strip: 2.9cqw; }
+.tile.owned:not(:has(.flag)) { --strip: 1.2cqw; }
+.tile.owned.top .own-band { left: 0; right: 0; bottom: 0; height: var(--strip); border-radius: 0 0 .8cqw .8cqw; }
+.tile.owned.bottom .own-band { left: 0; right: 0; top: 0; height: var(--strip); border-radius: .8cqw .8cqw 0 0; }
+.tile.owned.left .own-band { top: 0; bottom: 0; right: 0; width: var(--strip); border-radius: 0 .8cqw .8cqw 0; }
+.tile.owned.right .own-band { top: 0; bottom: 0; left: 0; width: var(--strip); border-radius: .8cqw 0 0 .8cqw; }
+/* Text keeps clear of the strip: it sits in the plain part of the tile, centred there */
+.tile.owned.top { justify-content: center; padding: 0 .4cqw var(--strip); }
+.tile.owned.bottom { justify-content: center; padding: var(--strip) .4cqw 0; }
+.tile.owned.left { padding: 0 calc(var(--strip) + .2cqw) 0 .2cqw; }
+.tile.owned.right { padding: 0 .2cqw 0 calc(var(--strip) + .2cqw); }
+.tile.owned .paid { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--o) 75%, transparent); }
+.tile.owned.mortgaged .own-band { background: repeating-linear-gradient(135deg, var(--o) 0 .5cqw, color-mix(in srgb, var(--o) 35%, #191A22) .5cqw 1cqw); }
+
+@media (max-width: 640px) {
+  .tile.owned:not(.corner) { --strip: 9px; }
+  .tile.owned:not(:has(.flag)) { --strip: 4px; }
+  .tile.owned.mortgaged .own-band { background: repeating-linear-gradient(135deg, var(--o) 0 2px, color-mix(in srgb, var(--o) 35%, #191A22) 2px 4px); }
+  .tile.owned.top, .tile.owned.bottom { padding-left: 1px; padding-right: 1px; }
+  .tile.owned.left { padding-right: 10px; } .tile.owned.right { padding-left: 10px; }
+}
+
+/* ================= Tidier spaces ================= */
+/* Corners: words at the top, so the helmets parked at the bottom never sit on them */
+.calm .tile.corner { justify-content: flex-start; padding-top: 1.1cqw; gap: .35cqw; }
+/* Start Line and Podium keep a bay at the bottom for helmets and the podium: icon beside the name, words above the bay */
+.calm .tile.corner:has(.bay.home, .bay.podium) { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: start; align-items: center; column-gap: .5cqw; row-gap: .3cqw; }
+.calm .tile.corner:has(.bay.home, .bay.podium) .icon { width: 2.3cqw; height: 2.3cqw; }
+.calm .tile.corner:has(.bay.home, .bay.podium) small { grid-column: 1 / -1; justify-self: center; }
+/* A space with nothing under its name (Team Radio) shows no empty pill */
+.calm .tile small:empty { display: none; }
+/* Side spaces with an icon (the tyre depots, Team Radio): a smaller icon so the name and price fit */
+.calm .tile:is(.left, .right):not(:has(.flag)) { gap: .25cqw; }
+.calm .tile:is(.left, .right) .icon { width: 2.6cqw; height: 2.6cqw; margin-top: 0; }
+.calm .tile.corner .icon { margin-top: 0; }
+.calm .tile b { line-height: 1.1; }
+@media (max-width: 640px) {
+  .calm .tile.corner { padding-top: 3px; gap: 1px; }
+  .calm .tile:is(.left, .right) .icon { width: 14px; height: 14px; }
+}
+.tile.owned.mortgaged > .own-band { opacity: 1; }
+.tile.owned:is(.left, .right) > b { font-size: .92em; letter-spacing: -.01em; }

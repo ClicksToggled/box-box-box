@@ -9,6 +9,7 @@ import { runPrank, raceControl, PRANKS } from './prank.js';
 import { cheatPane } from './cheats.js';
 import { playAd, nextAd, watchAd, stopWatching } from './ads.js';
 import { syncTable } from './blackjack-ui.js';
+import { buyFx, rainLayer, setTurnLight } from './fx.js';
 import { emblem, playRadio, warmRadio, setVolume, helmet, bigHelmet, lapMap, kerb, badge, trackMap, icon, dicePair, setDice, keep, sfx, sound } from './art.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -28,6 +29,8 @@ const preview = Boolean(window.BOX_PREVIEW);
 let bids = { tile: -1, list: [] };
 let clock = null, feedTop = 0, shownDice = '';
 let room = null, view = null, me = null, status = '', screen = '';
+// The design lab (demo copy only) reaches the local game through this.
+if (document.querySelector('script[src$="lab.js"]')) globalThis.bbbLab = { room: () => room, me: () => me };
 let queue = [], busy = false, bidAt = 0, bidKey = '', draft = null, openTile = null;
 // Six spaces after your name when you join opens race control, which only you can see.
 // Two levels of race control. Six spaces after your name: everything, cheats included. Typing ADMIN in a game:
@@ -260,7 +263,8 @@ function effects(s, before) {
       if (f.from) floatCash(f.from, -f.amt);
       if (f.to === me) sfx('coin'); else if (f.from === me) sfx('lose');
     }
-    if (f.t === 'buy' || f.t === 'build') { sfx('buy'); pop(f.tile); }
+    if (f.t === 'buy') { sfx('buy'); bought(s, f.tile); }
+    if (f.t === 'build') { sfx('buy'); pop(f.tile); }
     if (f.t === 'deal') sfx('buy');
     if (f.t === 'offer' && f.to === me) sfx('card');
     if (f.t === 'win' && before?.phase === 'play') sfx('win');
@@ -274,6 +278,12 @@ function floatCash(id, amt) {
   el.textContent = (amt > 0 ? '+' : '−') + num(Math.abs(amt));
   row.append(el);
   setTimeout(() => el.remove(), 1500);
+}
+// A place changes hands: the effect chosen in css/fx.css, in the new owner's colours.
+function bought(s, i) {
+  const o = s.own[i], p = o && pl(s, o.o);
+  if (!p) return pop(i);
+  buyFx(i, { color: COLORS[p.color], lid: helmet(COLORS[p.color]), who: esc(p.name), mine: p.id === me, price: TILES[i].price, seat: $(`[data-seat="${p.id}"]`) });
 }
 function pop(i) {
   const el = $(`[data-tile="${i}"]`);
@@ -429,9 +439,9 @@ function buildBoard() {
   warmRadio();
   app.innerHTML = `<div class="game">
     <header class="bar">${logo}<div id="sky"></div><div id="status"></div>
-      <nav>${boardPicker()}${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
+      <nav>${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
     <div class="stage"><div class="board">
-      <div class="infield">${kerb}</div>
+      ${rainLayer()}<div class="infield">${kerb}</div>
       ${TILES.map((t, i) => {
         const [c, r, side] = cell(i), corner = [0, 10, 18, 28].includes(i);
         return `<button class="tile ${side} ${corner ? 'corner' : ''}" data-tile="${i}" style="grid-area:${r + 1}/${c + 1}${t.g ? `;--g:${GROUPS[t.g].color}` : ''}"></button>`;
@@ -446,16 +456,9 @@ function buildBoard() {
   setDice($('#dice'), [5, 2]);
   soundButton();
 }
-// Board styles (css/boards.css). Paddock Glow is the default; the Board menu lets each player pick another.
-const BOARDS = [['today', 'Today'], ['paddock', 'Paddock'], ['paddock-square', 'Paddock · Squircle'], ['paddock-ring', 'Paddock · Outline'], ['paddock-glow', 'Paddock · Glow'], ['paddock-carbon', 'Paddock · Carbon'], ['paddock-roomy', 'Paddock · Roomy'], ['paddock-bright', 'Paddock · Bright'], ['paddock-warm', 'Paddock · Warm'], ['night', 'Night race'], ['team', 'Team colours'], ['timing', 'Timing screen'], ['kerb', 'Kerb'], ['glass', 'Glass'], ['pitwall', 'Pit wall'], ['grid', 'Grid slots']];
-function setBoard(k) {
-  if (!BOARDS.some(([b]) => b === k)) k = 'paddock-glow';
-  document.documentElement.dataset.board = k;
-  document.documentElement.classList.toggle('calm', k !== 'today');
-  keep.set('box-board', k);
-}
-setBoard(keep.get('box-board'));
-const boardPicker = () => `<label class="boardpick"><span>Board</span><select data-board-pick aria-label="Board style">${BOARDS.map(([k, n]) => `<option value="${k}" ${document.documentElement.dataset.board === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+// The board is styled as Paddock Glow (css/boards.css).
+document.documentElement.dataset.board = 'paddock-glow';
+document.documentElement.classList.add('calm');
 
 function soundButton() {
   const bar = $('[data-volume]'), v = sound.on ? sound.vol : 0;
@@ -485,9 +488,8 @@ function tileFace(s, i) {
   else if (t.type === 'podium' && s.settings.pot) sub = `Pot ${num(s.pot)}`;
   else if (t.type === 'spin') sub = 'Into the gravel';
   if (!o) return `${art}<b>${esc(t.name)}</b><small>${sub}</small>${['home', 'gravel', 'podium'].includes(t.type) ? `<i class="bay ${t.type}"></i>` : ''}`;
-  // An owned place wears its owner's colour and helmet on the price strip. Stands sit along the map.
-  const c = COLORS[pl(s, o.o).color];
-  return `${art}${o.h ? `<span class="stands">${o.h === 5 ? '<i class="complex">PITS</i>' : '<i></i>'.repeat(o.h)}</span>` : ''}<b>${esc(t.name)}</b><small class="owner" style="--c:${c};color:${inkOn(c)}">${helmet(c)}<span>${sub}</span></small>`;
+  // An owned place shows a strip in its owner's colour (css/fx.css); what they paid stays on the tile, rent is on its card.
+  return `<i class="own-band" aria-hidden="true"></i>${art}${o.h ? `<span class="stands">${o.h === 5 ? '<i class="complex">PITS</i>' : '<i></i>'.repeat(o.h)}</span>` : ''}<b>${esc(t.name)}</b><span class="own-sr">, owned by ${esc(pl(s, o.o).name)}</span><small class="paid">${num(t.price)}</small>`;
 }
 
 // Lays n helmets out in a box without overlap, as large as they fit. Sizes are in % of the board's width.
@@ -536,6 +538,7 @@ function render() {
   if (screen !== 'game') buildBoard();
   const weather = weatherOf(s);
   app.dataset.weather = weather;
+  if (s.phase === 'play') setTurnLight(COLORS[cur(s)?.color ?? 0]);
   paint($('#sky'), `<span class="round">Round ${s.round}${s.settings.rounds ? ` of ${s.settings.rounds}` : ''}</span>${s.settings.weather ? `${icon.sky[weather]}<span class="skyname" title="${WEATHER[weather].note}">${WEATHER[weather].name}</span><span class="skynote">${WEATHER[weather].note}</span>` : ''}`);
 
   const turn = cur(s);
@@ -543,6 +546,8 @@ function render() {
     const el = $(`[data-tile="${i}"]`), o = s.own[i];
     paint(el, tileFace(s, i));
     el.classList.toggle('mortgaged', Boolean(o?.m));
+    el.classList.toggle('owned', Boolean(o));
+    if (o) el.style.setProperty('--o', COLORS[pl(s, o.o).color]); else el.style.removeProperty('--o');
     el.classList.toggle('here', s.phase === 'play' && turn.pos === i);
     el.classList.toggle('lot', s.auction?.tile === i);
     el.classList.toggle('picked', dialog.open && openTile === i);
@@ -1069,7 +1074,6 @@ document.addEventListener('change', e => {
   // Let go of the handle and a short sound plays at the new volume.
   if ('volume' in e.target.dataset) { sfx('coin'); return; }
   if (e.target.name === 'color') { pick.color = Number(e.target.value); showPick(); }
-  if (e.target.matches('[data-board-pick]')) setBoard(e.target.value);
   const k = e.target.dataset.rule;
   if (k) send({ t: 'settings', k, v: JSON.parse(e.target.value) });
 });
