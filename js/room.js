@@ -4,6 +4,7 @@
 import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, isAdmin, rouletteTimeUp, voteTimeUp } from './engine.js';
 import { autoMove } from './bot.js';
 import { PACE } from './board.js';
+import { listen, dial } from './relay.js';
 
 const CDN = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
@@ -59,7 +60,11 @@ export class Room {
     let host = hostFirst;
     while (!this.closed && !this.role) {
       if (host && Date.now() >= hostAfter) await this.tryHost();
-      else await this.tryGuest();
+      else {
+        // The host is there but we can't reach them directly: go through the relay instead.
+        const why = await this.tryGuest();
+        if (why !== 'nohost' && !this.role && !this.closed) await this.tryRelay();
+      }
       host = !host;
       if (!this.role && !this.closed) await new Promise(r => setTimeout(r, 900));
     }
@@ -89,37 +94,70 @@ export class Room {
     return new Promise(done => {
       const peer = new window.Peer();
       let settled = false;
-      const fail = () => { if (settled) return; settled = true; clearTimeout(timer); peer.destroy(); done(); };
-      const timer = setTimeout(fail, 9000);
-      peer.on('error', fail);
+      const fail = why => { if (settled) return; settled = true; clearTimeout(timer); peer.destroy(); done(why); };
+      const timer = setTimeout(() => fail('stuck'), 6500);
+      peer.on('error', e => fail(e?.type === 'peer-unavailable' ? 'nohost' : 'error'));
       peer.on('open', () => {
         const c = peer.connect(this.id, { reliable: true });
-        c.on('open', () => c.send(JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color, ...(this.admin ? { rc: 1 } : {}) })));
+        c.on('open', () => c.send(this.hello()));
         c.on('data', raw => {
-          const m = JSON.parse(raw);
           if (!settled) {
             settled = true; clearTimeout(timer);
             this.role = 'guest'; this.peer = peer; this.hostConn = c;
             this.on.status('online');
             done();
           }
-          this.heard = Date.now();
-          if (m.t === 'state') { this.state = m.s; if (this.me !== m.you) { this.me = m.you; this.on.me(m.you); } this.on.state(m.s); }
-          if (m.t === 'err') this.on.error(m.m);
-          if (m.t === 'prank') this.on.prank?.(m.p ?? m.k, m.from);
-          if (m.t === 'seen') this.on.seen?.(m);
-          if (m.t === 'dm') this.on.dm?.(m);
-          if (m.t === 'bye') this.lostHost();
+          this.fromHost(raw);
         });
-        c.on('close', () => { if (!settled) fail(); else if (this.hostConn === c) this.lostHost(); });
+        c.on('close', () => { if (!settled) fail('stuck'); else if (this.hostConn === c) this.lostHost(); });
       });
+    });
+  }
+
+  hello() {
+    return JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color, ...(this.admin ? { rc: 1 } : {}) });
+  }
+
+  fromHost(raw) {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    this.heard = Date.now();
+    if (m.t === 'state') { this.state = m.s; if (this.me !== m.you) { this.me = m.you; this.on.me(m.you); } this.on.state(m.s); }
+    if (m.t === 'err') this.on.error(m.m);
+    if (m.t === 'prank') this.on.prank?.(m.p ?? m.k, m.from);
+    if (m.t === 'seen') this.on.seen?.(m);
+    if (m.t === 'dm') this.on.dm?.(m);
+    if (m.t === 'bye') this.lostHost();
+  }
+
+  async tryRelay() {
+    const line = await dial(this.id);
+    if (!line) return;
+    if (this.closed || this.role) { line.close(); return; }
+    await new Promise(done => {
+      let settled = false;
+      const timer = setTimeout(() => { if (!settled) { settled = true; line.close(); done(); } }, 8000);
+      line.on('data', raw => {
+        if (!settled) {
+          settled = true; clearTimeout(timer);
+          if (this.closed || this.role) { line.close(); done(); return; }
+          this.role = 'guest'; this.hostConn = line;
+          this.on.status('online');
+          done();
+        }
+        if (this.hostConn === line) this.fromHost(raw);
+      });
+      line.on('close', () => { if (!settled) { settled = true; clearTimeout(timer); done(); } else if (this.hostConn === line) this.lostHost(); });
+      line.send(this.hello());
     });
   }
 
   lostHost() {
     if (this.role !== 'guest' || this.closed) return;
+    const hc = this.hostConn;
     this.role = null; this.hostConn = null;
-    this.peer.destroy();
+    if (hc && !this.peer) hc.close();
+    this.peer?.destroy(); this.peer = null;
     const s = this.state;
     const heirs = s.players.filter(p => !p.bot && !p.away && p.id !== s.hostId).map(p => p.id);
     const rank = heirs.indexOf(this.me);
@@ -155,6 +193,8 @@ export class Room {
     this.me = seat?.id ?? null;
     this.on.me(this.me);
     this.on.status(this.solo ? 'solo' : 'online');
+    // Friends who can't reach us directly come in through the relay.
+    if (!this.solo && !this.hub) this.hub = listen(this.id, c => this.accept(c));
     s.fx = [];
     this.publish();
   }
@@ -377,5 +417,6 @@ export class Room {
     clearInterval(this.beat); clearTimeout(this.auto); clearTimeout(this.gavel); clearTimeout(this.bell); clearTimeout(this.croupier); clearTimeout(this.teller);
     for (const c of this.conns.keys()) if (c.open) c.send('{"t":"bye"}');
     this.peer?.destroy();
+    this.hub?.stop();
   }
 }
