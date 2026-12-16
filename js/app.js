@@ -1,7 +1,7 @@
 import { TILES, GROUPS, SIZE, WEATHER, COLORS, HELMETS, MAX_PLAYERS, TYRE_RENT, PACE, inGroup } from './board.js';
 import { pl, cur, alive, tilesOf, worth, weatherOf, rentFor, cantBuild, cantSell, cantMortgage, mortgageValue, redeemCost, costFor, buyFor, cantGamble, owedBy, stakeValue, RL_PRIZE, votesNeeded, voters, GRAVEL_FEE, PASS_PAY, LAND_PAY } from './engine.js';
 import { TRACKS } from './tracks.js';
-import { Room, hash, BID_TIME, BET_TIME, VOTE_TIME } from './room.js';
+import { Room, hash, BID_TIME, VOTE_TIME } from './room.js';
 import { roulette as openWheel } from './roulette-ui.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
@@ -429,7 +429,7 @@ function buildBoard() {
   warmRadio();
   app.innerHTML = `<div class="game">
     <header class="bar">${logo}<div id="sky"></div><div id="status"></div>
-      <nav>${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
+      <nav>${boardPicker()}${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
     <div class="stage"><div class="board">
       <div class="infield">${kerb}</div>
       ${TILES.map((t, i) => {
@@ -446,6 +446,17 @@ function buildBoard() {
   setDice($('#dice'), [5, 2]);
   soundButton();
 }
+// Board styles (css/boards.css). Paddock Glow is the default; the Board menu lets each player pick another.
+const BOARDS = [['today', 'Today'], ['paddock', 'Paddock'], ['paddock-square', 'Paddock · Squircle'], ['paddock-ring', 'Paddock · Outline'], ['paddock-glow', 'Paddock · Glow'], ['paddock-carbon', 'Paddock · Carbon'], ['paddock-roomy', 'Paddock · Roomy'], ['paddock-bright', 'Paddock · Bright'], ['paddock-warm', 'Paddock · Warm'], ['night', 'Night race'], ['team', 'Team colours'], ['timing', 'Timing screen'], ['kerb', 'Kerb'], ['glass', 'Glass'], ['pitwall', 'Pit wall'], ['grid', 'Grid slots']];
+function setBoard(k) {
+  if (!BOARDS.some(([b]) => b === k)) k = 'paddock-glow';
+  document.documentElement.dataset.board = k;
+  document.documentElement.classList.toggle('calm', k !== 'today');
+  keep.set('box-board', k);
+}
+setBoard(keep.get('box-board'));
+const boardPicker = () => `<label class="boardpick"><span>Board</span><select data-board-pick aria-label="Board style">${BOARDS.map(([k, n]) => `<option value="${k}" ${document.documentElement.dataset.board === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+
 function soundButton() {
   const bar = $('[data-volume]'), v = sound.on ? sound.vol : 0;
   if (!bar) return;
@@ -583,7 +594,7 @@ function syncWheel(s) {
       casino,
       debt: casino ? null : { to: !debt?.to ? 'the stewards' : debt.to === me ? 'you' : pl(s, debt.to).name, amt: owedBy(s, r.by), why: '' },
       turnNote: casino ? `player ${at + 1} of ${c.order.length}` : '', lastGo: casino && at === c.order.length - 1,
-      cash: p.cash, places, prize: casino ? null : RL_PRIZE, history: s.spins ?? [], until: r.step === 'bet' ? Date.now() + BET_TIME : null,
+      cash: p.cash, places, prize: casino ? null : RL_PRIZE, history: s.spins ?? [], until: null,
       watchers: alive(s).filter(q => q.id !== r.by).map(q => ({ name: q.name, color: COLORS[q.color], owed: q.id === debt?.to,
         note: casino ? (c.order.indexOf(q.id) < 0 ? 'Watching' : c.order.indexOf(q.id) < at ? 'Has bet' : 'Up next') : undefined })),
       view: r.by === me ? null : { name: p.name, bet: null, stake: [] },
@@ -710,8 +721,8 @@ function renderPanel() {
     if (s.step === 'buy') {
       const price = buyFor(s, me, t.price), short = price - p.cash;
       head = lotName(c.pos);
-      body = `<p>${short > 0 ? `You're ${num(short)} short. Mortgage or trade to raise it, or ${s.settings.auctions ? 'send it to auction' : 'leave it'}.` : t.g ? `${GROUPS[t.g].name}. Base rent ${t.rent[0]}.` : t.type === 'tyres' ? `Rent ${TYRE_RENT.slice(1).join(', ')} as you own more depots.` : 'Rent is 5 times the dice, or 12 times with both.'}</p>`;
-      acts = btn('skip', s.settings.auctions ? 'Auction' : 'Leave it', false, false, s.settings.auctions ? icon.gavel : '') + btn('buy', `Buy for ${num(price)}`, true, short > 0, icon.coins);
+      body = `<p>${short > 0 ? `You're ${num(short)} short. Mortgage or trade to raise it, or ${s.settings.auctions ? 'send it to auction or end your turn' : 'end your turn'}.` : t.g ? `${GROUPS[t.g].name}. Base rent ${t.rent[0]}.` : t.type === 'tyres' ? `Rent ${TYRE_RENT.slice(1).join(', ')} as you own more depots.` : 'Rent is 5 times the dice, or 12 times with both.'}</p>`;
+      acts = (s.settings.auctions ? btn('skip', 'Auction', false, false, icon.gavel) : '') + btn('walkAway', s.again ? 'Skip it' : 'End turn') + btn('buy', `Buy for ${num(price)}`, true, short > 0, icon.coins);
     } else if (s.step === 'roll') {
       head = s.again ? 'Doubles! Roll again' : 'Your turn';
       if (p.gravel) {
@@ -958,7 +969,7 @@ function showTile(i) {
 function showHelp() {
   openTile = null;
   open(`${closeBtn}<h2>How to play</h2><ul class="help">
-    <li><b>Roll and race.</b> Land on an unowned place to buy it, or send it to auction. Roll a double and you go again, but three in a row puts you in the gravel. To get out, roll a double, pay the marshals, watch a sponsor's ad, or beat the dealer at blackjack (lose the hand and you sit the turn out).</li>
+    <li><b>Roll and race.</b> Land on an unowned place to buy it, send it to auction, or end your turn and leave it for later. Roll a double and you go again, but three in a row puts you in the gravel. To get out, roll a double, pay the marshals, watch a sponsor's ad, or beat the dealer at blackjack (lose the hand and you sit the turn out).</li>
     <li><b>Charge rent.</b> Others pay you when they land on your places. Own a whole set and the base rent doubles.</li>
     <li><b>Build.</b> With a full set, add up to four grandstands and then a pit complex. Select any of your places to build, sell or mortgage.</li>
     <li><b>Watch the weather.</b> It changes every round. On a dry track, street circuits (Night, City and Park Streets) charge 50% more and tyre depots charge half. On a wet track, tyre depots charge double and street circuits half.</li>
@@ -1058,6 +1069,7 @@ document.addEventListener('change', e => {
   // Let go of the handle and a short sound plays at the new volume.
   if ('volume' in e.target.dataset) { sfx('coin'); return; }
   if (e.target.name === 'color') { pick.color = Number(e.target.value); showPick(); }
+  if (e.target.matches('[data-board-pick]')) setBoard(e.target.value);
   const k = e.target.dataset.rule;
   if (k) send({ t: 'settings', k, v: JSON.parse(e.target.value) });
 });

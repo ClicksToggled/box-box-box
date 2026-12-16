@@ -600,6 +600,13 @@ const MOVES = {
     if (s.settings.auctions) { startAuction(s, p.pos); checkAuction(s); }
     else { say(s, 'info', `leaves ${TILES[p.pos].name}.`, p.id); rest(s); }
   },
+  // Walk away from a place for sale: nobody buys it, no auction, and the turn ends (or the double is rolled).
+  walkAway(s, p) {
+    const e = blocked(s, p, 'buy'); if (e) return e;
+    say(s, 'info', `leaves ${TILES[p.pos].name} for now.`, p.id);
+    rest(s);
+    if (s.step === 'end') nextTurn(s);
+  },
   bid(s, p, a) {
     const x = s.auction;
     if (!x) return 'The auction is over.';

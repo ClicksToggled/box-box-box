@@ -10,7 +10,7 @@ const CDN = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'ht
 const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
 
 export const BID_TIME = 9000;
-// A minute to place a roulette bet; the spin's animation and result take about seven and a half seconds.
+// No time limit on a roulette bet; the spin's animation and result take about seven and a half seconds.
 export const BET_TIME = 60000, SPIN_TIME = 8500, VOTE_TIME = 30000;
 export const BJ_TIME = 30000, BJ_SHOW = 3200;
 
@@ -318,14 +318,13 @@ export class Room {
       if (lot) this.gavel = setTimeout(() => { s.fx = []; endAuction(s); this.publish(); }, BID_TIME);
     }
     // The roulette: a minute to bet, then the host settles the spin once every screen has shown it.
-    const wheel = s.roulette ? `${s.roulette.k}:${s.roulette.step}` : null;
+    const wheel = s.roulette ? `${s.roulette.k}:${s.roulette.step}:${!!pl(s, s.roulette.by)?.away}` : null;
     if (wheel !== this.wheel) {
       this.wheel = wheel;
       clearTimeout(this.croupier);
-      if (s.roulette?.step === 'bet') this.croupier = setTimeout(() => { rouletteTimeUp(s); this.publish(); }, BET_TIME);
+      // No time limit on a bet; only a player who has left gives up their turn at the table.
+      if (s.roulette?.step === 'bet') { if (pl(s, s.roulette.by)?.away) this.croupier = setTimeout(() => { rouletteTimeUp(s); this.publish(); }, 3000); }
       else if (s.roulette) this.croupier = setTimeout(() => { if (s.roulette?.step === 'spin') this.handle(s.roulette.by, { t: 'rlEnd' }); }, SPIN_TIME + (s.roulette.mode === 'casino' ? 3500 : 0));
-      // In the casino, someone who has left can't hold the table up.
-      if (s.roulette?.step === 'bet' && s.roulette.mode === 'casino' && pl(s, s.roulette.by)?.away) { clearTimeout(this.croupier); this.croupier = setTimeout(() => { rouletteTimeUp(s); this.publish(); }, 3000); }
     }
     // The casino vote: thirty seconds, then whoever hasn't voted counts as a no.
     const ballot = s.vote?.k ?? null;
@@ -334,9 +333,9 @@ export class Room {
       clearTimeout(this.teller);
       if (s.vote) this.teller = setTimeout(() => { voteTimeUp(s); this.publish(); }, VOTE_TIME);
     }
-    // Blackjack: thirty seconds to decide (three if the player has left), then they stand. A finished hand
+    // Blackjack: no time limit to decide; a player who has left stands after three seconds. A finished hand
     // stays on the table long enough for everyone to see the dealer's cards.
-    const hand = s.bj ? `${s.bj.k}:${s.bj.hand ?? 1}:${s.bj.step}:${s.bj.me.length}` : null;
+    const hand = s.bj ? `${s.bj.k}:${s.bj.hand ?? 1}:${s.bj.step}:${s.bj.me.length}:${!!pl(s, s.bj.id)?.away}` : null;
     if (hand !== this.hand) {
       this.hand = hand;
       clearTimeout(this.dealer);
@@ -344,11 +343,10 @@ export class Room {
         // A cash table closes by itself after a lost hand, or when a winner (or someone choosing a bet) sits idle.
         const b = s.bj, shown = BJ_SHOW + 400 * (b.me.length + b.dealer.length);
         const away = pl(s, b.id)?.away;
-        const wait = b.step === 'play' ? (away ? 3000 : BJ_TIME)
-          : b.step === 'done' && (b.mode !== 'cash' || b.result === 'lose') ? shown
-          : away ? 3000 : BJ_TIME + (b.step === 'done' ? shown : 0);
+        const wait = b.step === 'done' && (b.mode !== 'cash' || b.result === 'lose') ? shown
+          : away ? 3000 + (b.step === 'done' ? shown : 0) : null;
         const move = b.step === 'play' ? 'bjStand' : 'bjEnd';
-        this.dealer = setTimeout(() => { if (s.bj?.k === b.k && s.bj.step === b.step) this.handle(b.id, { t: move }); }, wait);
+        if (wait !== null) this.dealer = setTimeout(() => { if (s.bj?.k === b.k && s.bj.step === b.step) this.handle(b.id, { t: move }); }, wait);
       }
     }
     const next = autoMove(s, p => this.drivesItself(p), { ...this.memo });

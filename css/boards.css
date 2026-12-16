@@ -1,0 +1,197 @@
+/* Board styles. <html data-board> picks one; "today" is the board as it was. Every other style is
+   calmer: room between the spaces, softer colour, and only the newest three lines in the middle. */
+
+/* ---------- Shared by every calm style ---------- */
+.calm .board { background: var(--bd, #0B0B10); border-radius: 1.4cqw; box-shadow: 0 0 0 1px rgb(255 255 255 / .05), 0 24px 70px rgb(0 0 0 / .5); }
+.calm .tile { margin: .4cqw; border-radius: .8cqw; transition: transform .15s, background .2s; }
+.calm .tile:hover { transform: translateY(-.2cqw); }
+.calm .tile:hover::after { opacity: .06; }
+.calm .tile.here { box-shadow: 0 0 0 .25cqw #fff, 0 0 1.8cqw rgb(255 255 255 / .22); }
+.calm .infield { background: none; }
+.calm .infield::before, .calm .kerb { display: none; }
+.calm #feed { mask-image: none; }
+.calm #feed li:nth-child(n + 4) { display: none; }
+.calm #feed li:nth-child(2) { opacity: .7; }
+.calm #feed li:nth-child(3) { opacity: .45; }
+.calm #prompt h2 { font-size: 30px; }
+.calm .tile .owner { align-self: center; margin: 0 0 .3cqw; padding: 0 .7cqw; border-radius: 2cqw; min-height: 1.9cqw; }
+.calm .stands { top: .5cqw; }
+@media (prefers-reduced-motion: reduce) { .calm .tile:hover { transform: none; } }
+
+/* ---------- 1. Paddock: soft set tint, the circuit badge sits on the inner edge, price in a chip ---------- */
+[data-board^=paddock] { --bd: #0B0B10; }
+[data-board^=paddock] .tile { justify-content: center; gap: .5cqw; background: linear-gradient(color-mix(in srgb, var(--g, #3A3D4A) 26%, #171822), #14151D); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .05); }
+[data-board^=paddock] .tile.corner { background: #1A1B24; }
+[data-board^=paddock] .tile:not(.corner) .flag { position: absolute; width: 4.4cqw; height: 4.4cqw; padding: .75cqw; border-radius: 50%; background: var(--g); box-shadow: 0 0 0 .35cqw var(--bd); z-index: 2; }
+[data-board^=paddock] .tile .flag .lap { stroke-width: 7; }
+[data-board^=paddock] .tile.top .flag { bottom: -2.2cqw; left: 50%; translate: -50% 0; }
+[data-board^=paddock] .tile.bottom .flag { top: -2.2cqw; left: 50%; translate: -50% 0; }
+[data-board^=paddock] .tile.left .flag { right: -2.2cqw; top: 50%; translate: 0 -50%; }
+[data-board^=paddock] .tile.right .flag { left: -2.2cqw; top: 50%; translate: 0 -50%; }
+[data-board^=paddock] .tile.top:has(.flag) { justify-content: flex-start; padding-top: 1cqw; }
+[data-board^=paddock] .tile.bottom:has(.flag) { justify-content: flex-end; padding-bottom: 1cqw; }
+[data-board^=paddock] .tile.left:has(.flag) { padding-right: 2.4cqw; }
+[data-board^=paddock] .tile.right:has(.flag) { padding-left: 2.4cqw; }
+[data-board^=paddock] .tile small:not(.owner) { padding: .1cqw .6cqw; border-radius: .5cqw; background: rgb(255 255 255 / .1); color: #fff; min-height: 0; }
+
+/* ---------- 2. Night race: nearly black, a thin set-colour bar and the circuit drawn in that colour ---------- */
+[data-board=night] { --bd: #050507; }
+[data-board=night] .tile { background: #101015; border-radius: .5cqw; }
+[data-board=night] .tile.corner { background: #0D0D11; }
+[data-board=night] .tile::before { content: ''; position: absolute; background: var(--g, transparent); border-radius: 2px; }
+[data-board=night] .tile.top::before { left: .6cqw; right: .6cqw; bottom: .4cqw; height: .3cqw; }
+[data-board=night] .tile.bottom::before { left: .6cqw; right: .6cqw; top: .4cqw; height: .3cqw; }
+[data-board=night] .tile.left::before { top: .6cqw; bottom: .6cqw; right: .4cqw; width: .3cqw; }
+[data-board=night] .tile.right::before { top: .6cqw; bottom: .6cqw; left: .4cqw; width: .3cqw; }
+[data-board=night] .tile .flag { background: none; }
+[data-board=night] .tile .flag .lap { stroke: var(--g, #fff); }
+[data-board=night] .tile small:not(.owner) { color: #8E92A0; }
+[data-board=night] .tile .owner { background: none; box-shadow: inset 0 0 0 1px var(--c); color: #fff !important; }
+
+/* ---------- 3. Team colours: today's set colours, softened, with round tiles and white price chips ---------- */
+[data-board=team] { --bd: #0D0D13; }
+[data-board=team] .tile { justify-content: center; gap: .4cqw; background: color-mix(in srgb, var(--g, #262833) 55%, #101016); border-radius: 1cqw; }
+[data-board=team] .tile.corner { background: #1C1D27; }
+[data-board=team] .tile .flag { background: none; }
+[data-board=team] .tile small:not(.owner) { padding: .1cqw .7cqw; border-radius: 2cqw; background: #F7F7F9; color: #0B0A10; font-weight: 700; min-height: 0; }
+
+/* ---------- 4. Timing screen: no boxes, thin rules between places and a small set-colour dot ---------- */
+[data-board=timing] { --bd: #0A0A0E; }
+[data-board=timing] .tile { margin: 0; justify-content: center; gap: .4cqw; background: none; border-radius: 0; border: 0 solid rgb(255 255 255 / .1); }
+[data-board=timing] .tile.top { border-width: 0 1px 1px 0; }
+[data-board=timing] .tile.bottom { border-width: 1px 1px 0 0; }
+[data-board=timing] .tile.left { border-width: 0 1px 1px 0; }
+[data-board=timing] .tile.right { border-width: 0 0 1px 1px; }
+[data-board=timing] .tile.corner { margin: .5cqw; border-width: 0; border-radius: 1cqw; background: #121218; }
+[data-board=timing] .tile .flag { width: 1.9cqw; height: 1.9cqw; border-radius: 50%; flex: none; }
+[data-board=timing] .tile .flag .lap { display: none; }
+[data-board=timing] .tile b { font-weight: 600; }
+[data-board=timing] .tile small:not(.owner) { font-family: ui-monospace, Consolas, monospace; color: #9DA1AD; }
+[data-board=timing] .tile:hover { transform: none; }
+[data-board=timing] .tile .owner { background: none; border-radius: 0; color: #fff !important; box-shadow: inset 0 -.25cqw 0 var(--c); }
+
+/* ---------- 5. Kerb: dark tiles, the set colour as a band facing the middle, a red and white kerb inside ---------- */
+[data-board=kerb] { --bd: #0B0B10; }
+[data-board=kerb] .tile { background: #16171F; overflow: hidden; border-radius: .6cqw; }
+[data-board=kerb] .tile::before { content: ''; position: absolute; background: var(--g, transparent); }
+[data-board=kerb] .tile.top::before { left: 0; right: 0; bottom: 0; height: .9cqw; }
+[data-board=kerb] .tile.bottom::before { left: 0; right: 0; top: 0; height: .9cqw; }
+[data-board=kerb] .tile.left::before { top: 0; bottom: 0; right: 0; width: .9cqw; }
+[data-board=kerb] .tile.right::before { top: 0; bottom: 0; left: 0; width: .9cqw; }
+[data-board=kerb] .tile.corner::before { display: none; }
+[data-board=kerb] .tile .flag { background: none; }
+[data-board=kerb] .tile small:not(.owner) { color: #9DA1AD; }
+[data-board=kerb] .kerb { display: block; }
+[data-board=kerb] .infield { margin: 2.4cqw; border-radius: 3cqw; }
+[data-board=kerb] .kerb rect { rx: 3cqw; }
+
+/* ---------- 6. Glass: see-through tiles over a soft red glow, the set colour on the outer edge ---------- */
+[data-board=glass] { --bd: radial-gradient(120% 90% at 50% 0%, #3A0812, #0B0B10 62%); }
+[data-board=glass] .tile { background: rgb(255 255 255 / .06); }
+[data-board=glass] .tile.top { box-shadow: inset 0 .35cqw 0 var(--g, transparent), inset 0 0 0 1px rgb(255 255 255 / .08); }
+[data-board=glass] .tile.bottom { box-shadow: inset 0 -.35cqw 0 var(--g, transparent), inset 0 0 0 1px rgb(255 255 255 / .08); }
+[data-board=glass] .tile.left { box-shadow: inset .35cqw 0 0 var(--g, transparent), inset 0 0 0 1px rgb(255 255 255 / .08); }
+[data-board=glass] .tile.right { box-shadow: inset -.35cqw 0 0 var(--g, transparent), inset 0 0 0 1px rgb(255 255 255 / .08); }
+[data-board=glass] .tile.corner { background: rgb(255 255 255 / .09); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); }
+[data-board=glass] .tile.here { box-shadow: 0 0 0 .25cqw #fff, 0 0 1.8cqw rgb(255 255 255 / .22); }
+[data-board=glass] .tile .flag { background: none; }
+[data-board=glass] .tile small:not(.owner) { color: #C2C5CE; }
+
+/* ---------- 7. Pit wall: a light printed board with a dark screen in the middle ---------- */
+[data-board=pitwall] { --bd: #E4E4E8; }
+[data-board=pitwall] .tile { background: #fff; color: #111216; justify-content: center; gap: .3cqw; }
+[data-board=pitwall] .tile.top { box-shadow: inset 0 .5cqw 0 var(--g, transparent); }
+[data-board=pitwall] .tile.bottom { box-shadow: inset 0 -.5cqw 0 var(--g, transparent); }
+[data-board=pitwall] .tile.left { box-shadow: inset .5cqw 0 0 var(--g, transparent); }
+[data-board=pitwall] .tile.right { box-shadow: inset -.5cqw 0 0 var(--g, transparent); }
+[data-board=pitwall] .tile.corner { background: #F3F3F5; box-shadow: none; }
+[data-board=pitwall] .tile.here { box-shadow: 0 0 0 .3cqw #E10614; }
+[data-board=pitwall] .tile:hover::after { background: #000; }
+[data-board=pitwall] .tile .flag { background: none; }
+[data-board=pitwall] .tile .flag .lap { stroke: #111216; }
+[data-board=pitwall] .tile small:not(.owner), [data-board=pitwall] .tile.corner small { color: #5C5F68; }
+[data-board=pitwall] .tile .icon { color: #111216; }
+[data-board=pitwall] .infield { background: #0E0E13; margin: 1cqw; border-radius: 2cqw; }
+[data-board=pitwall] .bay.home { filter: invert(1); }
+
+/* ---------- 8. Grid slots: painted grid boxes on dark asphalt, open towards the middle ---------- */
+[data-board=grid] { --bd: #1A1B20; }
+[data-board=grid] .tile { background: none; border: .18cqw solid rgb(255 255 255 / .8); border-radius: .2cqw; justify-content: center; gap: .4cqw; }
+[data-board=grid] .tile.top { border-bottom-color: transparent; }
+[data-board=grid] .tile.bottom { border-top-color: transparent; }
+[data-board=grid] .tile.left { border-right-color: transparent; }
+[data-board=grid] .tile.right { border-left-color: transparent; }
+[data-board=grid] .tile.corner { border: 0; background: #26272E; border-radius: .8cqw; }
+[data-board=grid] .tile:not(.corner) .flag { width: 4.4cqw; height: 2.7cqw; border-radius: .4cqw; flex: none; }
+[data-board=grid] .tile small:not(.owner) { color: #B9BCC6; }
+
+/* ---------- Paddock versions: each keeps the Paddock layout and changes one or two things ---------- */
+/* Squircle: rounded-square badges, a little larger */
+[data-board=paddock-square] .tile:not(.corner) .flag { border-radius: 28%; }
+
+/* Outline: neutral tiles ringed in the set colour, badges dark with the circuit in colour */
+[data-board=paddock-ring] .tile { background: #121319; box-shadow: inset 0 0 0 .16cqw color-mix(in srgb, var(--g, #3A3D4A) 70%, transparent); }
+[data-board=paddock-ring] .tile.corner { box-shadow: inset 0 0 0 .16cqw rgb(255 255 255 / .08); }
+[data-board=paddock-ring] .tile:not(.corner) .flag { background: #121319; box-shadow: 0 0 0 .2cqw var(--g), 0 0 0 .45cqw var(--bd); }
+[data-board=paddock-ring] .tile .flag .lap { stroke: var(--g, #fff); }
+[data-board=paddock-ring] .tile .flag g { fill: var(--g); }
+
+/* Glow: the set colour rises from the inner edge and fades out towards the outside */
+[data-board=paddock-glow] .tile.top { background: linear-gradient(to top, color-mix(in srgb, var(--g, #2A2C36) 72%, #15161E), #14151D 85%); }
+[data-board=paddock-glow] .tile.bottom { background: linear-gradient(to bottom, color-mix(in srgb, var(--g, #2A2C36) 72%, #15161E), #14151D 85%); }
+[data-board=paddock-glow] .tile.left { background: linear-gradient(to left, color-mix(in srgb, var(--g, #2A2C36) 72%, #15161E), #14151D 85%); }
+[data-board=paddock-glow] .tile.right { background: linear-gradient(to right, color-mix(in srgb, var(--g, #2A2C36) 72%, #15161E), #14151D 85%); }
+[data-board=paddock-glow] .tile.corner { background: #1A1B24; }
+
+/* Carbon: a fine carbon-fibre weave on every tile, the set colour only in the badge */
+[data-board=paddock-carbon] { --bd: #08080B; }
+[data-board=paddock-carbon] .tile, [data-board=paddock-carbon] .tile.corner { background: linear-gradient(45deg, #1C1D23 25%, transparent 25% 75%, #1C1D23 75%) 0 0 / .9cqw .9cqw, linear-gradient(45deg, #1C1D23 25%, #121318 25% 75%, #1C1D23 75%) .45cqw .45cqw / .9cqw .9cqw; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .06); }
+[data-board=paddock-carbon] .tile small:not(.owner) { background: #E10614; }
+
+/* Roomy: wider gaps, rounder tiles, bigger badges, prices as plain text */
+[data-board=paddock-roomy] .tile { margin: .75cqw; border-radius: 1.4cqw; }
+[data-board=paddock-roomy] .tile:not(.corner) .flag { width: 5cqw; height: 5cqw; }
+[data-board=paddock-roomy] .tile.top .flag { bottom: -2.5cqw; } [data-board=paddock-roomy] .tile.bottom .flag { top: -2.5cqw; }
+[data-board=paddock-roomy] .tile.left .flag { right: -2.5cqw; } [data-board=paddock-roomy] .tile.right .flag { left: -2.5cqw; }
+[data-board=paddock-roomy] .tile small:not(.owner) { background: none; padding: 0; color: #A3A7B3; }
+
+/* Bright: stronger set colour on the whole tile, white price chips */
+[data-board=paddock-bright] .tile { background: linear-gradient(color-mix(in srgb, var(--g, #3A3D4A) 62%, #1B1C26), color-mix(in srgb, var(--g, #3A3D4A) 38%, #14151D)); }
+[data-board=paddock-bright] .tile.corner { background: #1E1F29; }
+[data-board=paddock-bright] .tile:not(.corner) .flag { box-shadow: 0 0 0 .35cqw var(--bd), 0 .3cqw .8cqw rgb(0 0 0 / .5); }
+[data-board=paddock-bright] .tile small:not(.owner) { background: #F4F4F6; color: #0B0A10; font-weight: 700; }
+
+/* Warm: warm graphite instead of blue-black, cream text, soft tint */
+[data-board=paddock-warm] { --bd: #17120E; }
+[data-board=paddock-warm] .tile { background: linear-gradient(color-mix(in srgb, var(--g, #3A3532) 30%, #2A221C), #251E19); color: #F6EEE2; box-shadow: inset 0 0 0 1px rgb(255 240 220 / .06); }
+[data-board=paddock-warm] .tile.corner { background: #2E261F; }
+[data-board=paddock-warm] .board { box-shadow: 0 0 0 1px rgb(255 220 180 / .08), 0 24px 70px rgb(0 0 0 / .5); }
+[data-board=paddock-warm] .tile small:not(.owner) { background: rgb(255 240 220 / .1); color: #F3EDE4; }
+
+/* Phones: smaller gaps and badges, so the spaces keep their room */
+@media (max-width: 640px) {
+  .calm .tile { margin: 1px; }
+  .calm .tile .owner { margin: 0; padding: 0 2px; min-height: 0; border-radius: 3px; }
+  [data-board^=paddock] .tile:not(.corner) .flag { width: 15px; height: 15px; padding: 2px; box-shadow: 0 0 0 2px var(--bd); }
+  [data-board=paddock-roomy] .tile { margin: 1px; }
+  [data-board=paddock-ring] .tile:not(.corner) .flag { box-shadow: 0 0 0 1px var(--g), 0 0 0 3px var(--bd); }
+  [data-board^=paddock] .tile.top .flag { bottom: -7px; } [data-board^=paddock] .tile.bottom .flag { top: -7px; }
+  [data-board^=paddock] .tile.left .flag { right: -7px; } [data-board^=paddock] .tile.right .flag { left: -7px; }
+  [data-board^=paddock] .tile.left:has(.flag) { padding-right: 9px; } [data-board^=paddock] .tile.right:has(.flag) { padding-left: 9px; }
+  [data-board^=paddock] .tile.top:has(.flag), [data-board^=paddock] .tile.bottom:has(.flag) { justify-content: center; padding: 0; }
+  [data-board^=paddock] .tile small:not(.owner), [data-board=team] .tile small:not(.owner) { padding: 0 2px; }
+  [data-board=timing] .tile .flag { width: 7px; height: 7px; }
+  [data-board=grid] .tile:not(.corner) .flag { width: 18px; height: 11px; }
+}
+
+/* The style picker in the top bar */
+.boardpick { display: flex; align-items: center; gap: 6px; margin-right: 10px; font-size: 13px; color: var(--muted); }
+.boardpick select { height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: rgb(255 255 255 / .1); color: var(--white); font: 600 13px 'Bricolage Grotesque', sans-serif; cursor: pointer; }
+.boardpick select option { background: #14161F; }
+/* Phones: a square icon button with the menu over it, so the weather line keeps its room */
+@media (max-width: 640px) {
+  .boardpick span { display: none; }
+  .boardpick { margin-right: 2px; flex: none; }
+  .boardpick select { width: 40px; height: 40px; padding: 0; color: transparent; appearance: none; background: rgb(255 255 255 / .1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2'%3E%3Crect x='3' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1.5'/%3E%3C/svg%3E") center / 18px no-repeat; }
+  .boardpick select option { color: #fff; }
+}
