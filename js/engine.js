@@ -665,7 +665,7 @@ const MOVES = {
     if (empty(a.give) && empty(a.get)) return 'Add something to the trade first.';
     if (s.trades.filter(t => t.from === p.id).length >= 4) return 'You have too many open offers.';
     s.trades.push({ id: s.nextId++, from: p.id, to: q.id, give: cleanSide(a.give), get: cleanSide(a.get) });
-    s.fx.push({ t: 'offer', to: q.id });
+    s.fx.push({ t: 'offer', to: q.id, from: p.id });
     say(s, 'info', `offers ${q.name} a trade.`, p.id);
   },
   answer(s, p, a) {

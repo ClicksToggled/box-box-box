@@ -5,6 +5,7 @@ import { Room, hash, BID_TIME, VOTE_TIME } from './room.js';
 import { roulette as openWheel } from './roulette-ui.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
+import { pip } from './mascot.js';
 import { runPrank, raceControl, PRANKS } from './prank.js';
 import { cheatPane } from './cheats.js';
 import { playAd, nextAd, watchAd, stopWatching } from './ads.js';
@@ -203,7 +204,7 @@ async function glide(id, stops, time, { spin = 0, onway } = {}) {
   const el = $(`[data-helmet="${id}"]`), end = stops.at(-1);
   if (!el) return;
   const W = $('.board').offsetWidth / 100;
-  const from = { x: parseFloat(el.style.left), y: parseFloat(el.style.top) / YX, size: parseFloat(el.style.width) };
+  const from = { x: parseFloat(el.style.left), y: parseFloat(el.style.top) / yx(), size: parseFloat(el.style.width) };
   const p = [from, ...stops], line = [[from.x, from.y]], len = [0];
   for (let i = 0; i < p.length - 1; i++) {
     const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(p.length - 1, i + 2)];
@@ -263,12 +264,23 @@ function effects(s, before) {
       if (f.from) floatCash(f.from, -f.amt);
       if (f.to === me) sfx('coin'); else if (f.from === me) sfx('lose');
     }
-    if (f.t === 'buy') { sfx('buy'); bought(s, f.tile); }
+    if (f.t === 'pay' && f.from && f.to && s.players.some(p => p.id === f.from) && s.players.some(p => p.id === f.to)) pipSay(pl(s, f.from), 'wow', 'radio');
+    if (f.t === 'buy') { sfx('buy'); bought(s, f.tile); const o = s.own[f.tile]; if (o) pipSay(pl(s, o.o), 'happy', 'none'); }
     if (f.t === 'build') { sfx('buy'); pop(f.tile); }
     if (f.t === 'deal') sfx('buy');
-    if (f.t === 'offer' && f.to === me) sfx('card');
+    if (f.t === 'offer' && f.to === me) { sfx('card'); if (f.from) pipSay(pl(s, f.from), 'wink', 'none'); }
     if (f.t === 'win' && before?.phase === 'play') sfx('win');
   }
+}
+// Pip pops up in the middle of the board in a driver's colour: happy at a purchase, shocked at rent, a wink for a trade.
+let pipTimer = 0;
+function pipSay(p, face, hat) {
+  const el = $('#pip-say');
+  if (!el || !p) return;
+  paint(el, pipOf(COLORS[p.color], { face, hat }));
+  el.classList.toggle('on', false); void el.offsetWidth; el.classList.toggle('on', true);
+  clearTimeout(pipTimer);
+  pipTimer = setTimeout(() => el.classList.toggle('on', false), 2200);
 }
 function floatCash(id, amt) {
   const row = $(`[data-seat="${id}"]`);
@@ -335,7 +347,10 @@ const arrow = side => `<svg class="arrow ${side}" viewBox="0 0 24 24" aria-hidde
 const flow = (text, attrs, look = '', extra = '') => `<button class="flow ${look}" ${attrs}>${arrow('in')}${extra}<span>${text}</span>${arrow('out')}</button>`;
 const topbar = right => `<header class="masthead">${logo}<nav>${right}</nav></header>`;
 const pickedHelmet = () => `<span class="ghost">${TEAMS[pick.color].num}</span>${bigHelmet(pick.color)}`;
-const showPick = () => { paint($('.hero'), pickedHelmet()); const el = $('#team'); if (el) paint(el, `${emblem(pick.color)}${HELMETS[pick.color][0]}`); };
+// Pip, the mascot, wears the helmet colour you picked.
+const pipInk = c => { const [r, g, b] = [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b > 186 ? '#17181F' : '#fff'; };
+const pipOf = (c, o = {}) => pip({ color: c, ink: pipInk(c), label: '', ...o });
+const showPick = () => { paint($('.hero'), pickedHelmet()); $$('.h-pip').forEach(el => paint(el, pipOf(COLORS[pick.color], { face: el.dataset.face, hat: innerWidth > 640 ? el.dataset.hat : 'none', soft: innerWidth > 640 }))); const el = $('#team'); if (el) paint(el, `${emblem(pick.color)}${HELMETS[pick.color][0]}`); };
 
 function renderHome() {
   screen = 'home';
@@ -350,7 +365,7 @@ function renderHome() {
       <form id="join">
         <fieldset><legend>Your helmet <b id="team"></b></legend><div class="helmets">${COLORS.map((c, i) => `
           <label title="${HELMETS[i][0]}"><input type="radio" name="color" value="${i}" aria-label="${HELMETS[i][0]}" ${i === pick.color ? 'checked' : ''}>${helmet(c)}</label>`).join('')}</div></fieldset>
-        <h1>Own every<br>circuit</h1>
+        <h1>Own every<br>circuit<span class="h-pip" data-face="pills" data-hat="radio" aria-hidden="true"></span></h1>
         <p class="lead">A property board game for two to six friends. Buy the tracks, build grandstands and charge everyone who stops.</p>
         <div class="entry"><label for="name">Your name</label><input id="name" maxlength="20" autocomplete="nickname" required placeholder="Your name" value="${esc(pick.name)}">
           ${preview ? '' : flow('Join the lobby', 'value="online"', 'main')}
@@ -403,7 +418,7 @@ function renderLobby() {
         const taken = s.players.some(p => p.color === i && p.id !== me);
         return `<button data-act="color" data-c="${i}" aria-label="${HELMETS[i][0]}" title="${HELMETS[i][0]}${taken ? ', taken' : ''}" aria-pressed="${mine.color === i}" ${taken ? 'disabled' : ''}>${helmet(c)}</button>`;
       }).join('')}</div></fieldset>` : ''}
-      <h1>${host ? 'Your<br>lobby' : 'On the<br>grid'}</h1>
+      <h1>${host ? 'Your<br>lobby' : 'On the<br>grid'}<span class="h-pip" data-face="happy" data-hat="cap" aria-hidden="true"></span></h1>
       <p class="lead">${mine
         ? host ? `You're the leader. Start the race when everyone is in.${status === 'solo' ? '' : ' Send friends the invite link to bring them here.'}` : `You're ready. ${esc(leader?.name ?? 'The leader')} starts the race when everyone is in.`
         : 'The lobby is full, so you are watching.'}</p>
@@ -420,6 +435,7 @@ function renderLobby() {
         ? `<button class="btn main big" data-act="start" ${n < 2 ? 'disabled' : ''}>Start game</button><p class="fine">${n < 2 ? 'Waiting for a second player. You can also add a bot.' : `Starts the race for all ${n} players.`}</p>`
         : `<p class="wait"><span class="dot"></span>Waiting for ${esc(leader?.name ?? 'the leader')} to start</p>`}</footer>
     </aside>`);
+  showPick();
 }
 
 // ---------- Board ----------
@@ -439,9 +455,10 @@ function buildBoard() {
   warmRadio();
   app.innerHTML = `<div class="game">
     <header class="bar">${logo}<div id="sky"></div><div id="status"></div>
-      <nav>${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
+      <nav class="tools">${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
+    <div class="rail"></div>
     <div class="stage"><div class="board">
-      ${rainLayer()}<div class="infield">${kerb}</div>
+      ${rainLayer()}<div class="infield">${kerb}</div><div id="pip-say" aria-hidden="true"></div>
       ${TILES.map((t, i) => {
         const [c, r, side] = cell(i), corner = [0, 10, 18, 28].includes(i);
         return `<button class="tile ${side} ${corner ? 'corner' : ''}" data-tile="${i}" style="grid-area:${r + 1}/${c + 1}${t.g ? `;--g:${GROUPS[t.g].color}` : ''}"></button>`;
@@ -455,7 +472,21 @@ function buildBoard() {
   feedTop = 0; shownDice = '';
   setDice($('#dice'), [5, 2]);
   soundButton();
+  arrange();
 }
+
+// On a wide screen the logo, the buttons and the chat move to a column left of the board (css/rig.css);
+// the top bar keeps the round and the weather, and slides down when the pointer reaches the top edge.
+const roomy = matchMedia('(min-width: 1200px)');
+function arrange() {
+  const g = $('.game');
+  if (!g) return;
+  const rail = $('.rail', g), bar = $('.bar', g), side = $('aside', g), parts = [$('.logo', g), $('nav.tools', g)], talk = $('.talk', g);
+  if (roomy.matches) rail.append(...parts, talk);
+  else { bar.prepend(parts[0]); bar.append(parts[1]); side.append(talk); }
+  g.classList.toggle('roomy', roomy.matches);
+}
+roomy.addEventListener('change', arrange);
 // The board is styled as Paddock Glow (css/boards.css).
 document.documentElement.dataset.board = 'paddock-glow';
 document.documentElement.classList.add('calm', 'pro'); // pro: the quieter game screen (css/pro.css)
@@ -477,6 +508,9 @@ const inkOn = c => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#101012' : '#fff';
 };
 
+// A name with one long word gets a slightly smaller size, so it never breaks mid-word.
+const longName = name => (Math.max(...name.split(' ').map(w => w.length)) >= 10 ? ' class="long"' : '');
+
 function tileFace(s, i) {
   const t = TILES[i], o = s.own[i];
   const art = badge(t);
@@ -487,9 +521,9 @@ function tileFace(s, i) {
   else if (t.type === 'home') sub = `Collect ${PASS_PAY}`;
   else if (t.type === 'podium' && s.settings.pot) sub = `Pot ${num(s.pot)}`;
   else if (t.type === 'spin') sub = 'Into the gravel';
-  if (!o) return `${art}<b>${esc(t.name)}</b><small>${sub}</small>${['home', 'gravel', 'podium'].includes(t.type) ? `<i class="bay ${t.type}"></i>` : ''}`;
+  if (!o) return `${art}<b${longName(t.name)}>${esc(t.name)}</b><small>${sub}</small>${['home', 'gravel', 'podium'].includes(t.type) ? `<i class="bay ${t.type}"></i>` : ''}`;
   // An owned place shows a strip in its owner's colour (css/fx.css); what they paid stays on the tile, rent is on its card.
-  return `<i class="own-band" aria-hidden="true"></i>${art}${o.h ? `<span class="stands">${o.h === 5 ? '<i class="complex">PITS</i>' : '<i></i>'.repeat(o.h)}</span>` : ''}<b>${esc(t.name)}</b><span class="own-sr">, owned by ${esc(pl(s, o.o).name)}</span><small class="paid">${num(t.price)}</small>`;
+  return `<i class="own-band" aria-hidden="true"></i>${art}${o.h ? `<span class="stands">${o.h === 5 ? '<i class="complex">PITS</i>' : '<i></i>'.repeat(o.h)}</span>` : ''}<b${longName(t.name)}>${esc(t.name)}</b><span class="own-sr">, owned by ${esc(pl(s, o.o).name)}</span><small class="paid">${num(t.price)}</small>`;
 }
 
 // Lays n helmets out in a box without overlap, as large as they fit. Sizes are in % of the board's width.
@@ -501,13 +535,26 @@ function fit(n, w, h, max) {
   }
   return best;
 }
-const CORNERS = [0, 10, 18, 28], YX = 11.7 / 9.7, small = matchMedia('(max-width: 640px)');
+const CORNERS = [0, 10, 18, 28], small = matchMedia('(max-width: 640px)');
+// From 941px wide the board is nearly square (css/rig.css): the side spaces are taller, and helmets sit on the space itself.
+const square = matchMedia('(min-width: 941px)'), ROWS_SQ = [1.35, ...Array(7).fill(1.2), 1.35];
+const rowsNow = () => (square.matches ? ROWS_SQ : ROWS), yx = () => total(COLS) / total(rowsNow());
+square.addEventListener('change', () => { if (screen === 'game' && view) render(); });
 
 // Helmets keep to the racing line beside their space, or the parking bay of a corner, so names and prices stay readable.
 // Gives the place of the k-th of n helmets on a space, in % of the board's width.
 function spot(pos, k, n, stuck = false) {
   const [c, r, side] = cell(pos), corner = CORNERS.includes(pos), max = small.matches ? 4.4 : 3.4;
-  let x = mid(COLS, c), y = mid(ROWS, r) / YX, w, h, lengthways = true;
+  if (square.matches) {
+    // On the space, in a short row that overlaps a little; a crowd wraps onto a second row.
+    let x = mid(COLS, c), y = mid(ROWS_SQ, r) / yx();
+    if (TILES[pos].type === 'gravel') { if (stuck) { x -= 1.9; y += 2.3; } else { x += 2.6; y -= 3.4; } }
+    else if (corner) y += 1.2;
+    const size = n > 3 ? 3.5 : 4.2, per = Math.min(n, 3), lines = Math.ceil(n / per), line = Math.floor(k / per);
+    const inLine = line === lines - 1 ? n - line * per : per, step = size * 0.62;
+    return { x: x + (k % per - (inLine - 1) / 2) * step, y: y + (line - (lines - 1) / 2) * step * 0.78, size };
+  }
+  let x = mid(COLS, c), y = mid(ROWS, r) / yx(), w, h, lengthways = true;
   if (corner) {
     y += 2.95; w = 10; h = 4.3;
     if (TILES[pos].type === 'gravel') { x += stuck ? -2.1 : 3.4; w = stuck ? 5.8 : 3.2; }
@@ -529,7 +576,7 @@ function spot(pos, k, n, stuck = false) {
 function park(el, { x, y, size }) {
   el.style.width = `${size}%`;
   el.style.left = `${x}%`;
-  el.style.top = `${y * YX}%`;
+  el.style.top = `${y * yx()}%`;
 }
 
 function render() {
@@ -547,7 +594,7 @@ function render() {
     paint(el, tileFace(s, i));
     el.classList.toggle('mortgaged', Boolean(o?.m));
     el.classList.toggle('owned', Boolean(o));
-    if (o) el.style.setProperty('--o', COLORS[pl(s, o.o).color]); else el.style.removeProperty('--o');
+    if (o) { const col = COLORS[pl(s, o.o).color]; el.style.setProperty('--o', col); el.style.setProperty('--oi', inkOn(col)); } else { el.style.removeProperty('--o'); el.style.removeProperty('--oi'); }
     el.classList.toggle('here', s.phase === 'play' && turn.pos === i);
     el.classList.toggle('lot', s.auction?.tile === i);
     el.classList.toggle('picked', dialog.open && openTile === i);
