@@ -5,9 +5,10 @@ import { Room, hash, BID_TIME, VOTE_TIME } from './room.js';
 import { roulette as openWheel } from './roulette-ui.js';
 import { TEAMS } from './teams.js';
 import { wordmark } from './logo.js';
-import { pip } from './mascot.js';
+import { mountPip, pipReact } from './pip-pal.js';
 import { runPrank, raceControl, PRANKS } from './prank.js';
 import { cheatPane } from './cheats.js';
+import { hasPitKey, pitSign, savePitKey, forgetPitKey } from './pitwall.js';
 import { playAd, nextAd, watchAd, stopWatching } from './ads.js';
 import { syncTable } from './blackjack-ui.js';
 import { buyFx, rainLayer, setTurnLight } from './fx.js';
@@ -33,10 +34,9 @@ let room = null, view = null, me = null, status = '', screen = '';
 // The design lab (demo copy only) reaches the local game through this.
 if (document.querySelector('script[src$="lab.js"]')) globalThis.bbbLab = { room: () => room, me: () => me };
 let queue = [], busy = false, bidAt = 0, bidKey = '', draft = null, openTile = null;
-// Six spaces after your name when you join opens race control, which only you can see.
-// Two levels of race control. Six spaces after your name: everything, cheats included. Typing ADMIN in a game:
-// just the pranks (sounds and screens), which give nobody an advantage.
-let admin = keep.get('box-admin', 'sessionStorage') === '1', lite = keep.get('box-lite', 'sessionStorage') === '1', rc = null;
+// Two levels of race control. A device holding the pit wall key (js/pitwall.js): everything, cheats included.
+// Typing ADMIN in a game: just the pranks (sounds and screens), which give nobody an advantage.
+let admin = hasPitKey(), lite = keep.get('box-lite', 'sessionStorage') === '1', rc = null;
 function openRaceControl() {
   rc?.remove(); rc = null;
   if (!admin && !lite) return;
@@ -53,6 +53,22 @@ function unlockLite() {
   openRaceControl();
   toast('Race control unlocked: sounds and screens');
 }
+// The pit wall door: hold the logo for three seconds, then paste the key. Without the key the door opens onto nothing.
+let pitHold = 0;
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest?.('.logo')) return;
+  clearTimeout(pitHold);
+  pitHold = setTimeout(async () => {
+    if (hasPitKey()) {
+      if (confirm('Forget the pit wall key on this device?')) { forgetPitKey(); admin = false; toast('Pit wall key removed from this device'); }
+      return;
+    }
+    const raw = prompt('Pit wall key');
+    if (!raw) return;
+    if (await savePitKey(raw)) { admin = true; toast('Pit wall key saved. Race control opens in your next game.'); } else toast('That key does not fit.');
+  }, 3000);
+});
+for (const k of ['pointerup', 'pointercancel', 'pointerleave']) document.addEventListener(k, () => clearTimeout(pitHold), true);
 let pick = { name: keep.get('box-name') || '', color: Number(keep.get('box-color') ?? 1) };
 const store = {
   get: () => { try { return JSON.parse(keep.get('box', 'sessionStorage')); } catch { return null; } },
@@ -77,13 +93,16 @@ function toast(text) {
 
 // ---------- Joining ----------
 
-function join({ solo = false, resume = null } = {}) {
+async function join({ solo = false, resume = null } = {}) {
   const key = resume?.key ?? crypto.randomUUID();
   const session = { key, name: pick.name, color: pick.color, room: roomId(), solo };
+  // The host only lets you cheat with a signature from the pit wall key, made for this room and this seat.
+  admin = hasPitKey();
+  const pass = admin ? await pitSign(`${session.room}|${key}`) : null;
   view = null; me = null; queue = [];
   room = new Room({
     id: session.room, key, name: pick.name, color: pick.color, solo,
-    saved: resume?.state, hostFirst: Boolean(resume?.host), admin,
+    saved: resume?.state, hostFirst: Boolean(resume?.host), admin: pass,
     on: {
       state(s) {
         store.set({ ...session, host: room?.role !== 'guest', state: s });
@@ -115,7 +134,7 @@ function leave() {
   room?.close();
   room = null; view = null; screen = ''; queue = [];
   keep.drop('box', 'sessionStorage');
-  rc?.remove(); rc = null; admin = false; keep.drop('box-admin', 'sessionStorage'); lite = false; keep.drop('box-lite', 'sessionStorage'); dms = [];
+  rc?.remove(); rc = null; admin = hasPitKey(); lite = false; keep.drop('box-lite', 'sessionStorage'); dms = [];
   dialog.close();
   renderHome();
 }
@@ -258,29 +277,42 @@ async function startLights() {
 }
 
 function effects(s, before) {
+  pipMoments(s, before);
   for (const f of s.fx) {
     if (f.t === 'pay') {
       if (f.to) floatCash(f.to, f.amt);
       if (f.from) floatCash(f.from, -f.amt);
       if (f.to === me) sfx('coin'); else if (f.from === me) sfx('lose');
     }
-    if (f.t === 'pay' && f.from && f.to && s.players.some(p => p.id === f.from) && s.players.some(p => p.id === f.to)) pipSay(pl(s, f.from), 'wow', 'radio');
-    if (f.t === 'buy') { sfx('buy'); bought(s, f.tile); const o = s.own[f.tile]; if (o) pipSay(pl(s, o.o), 'happy', 'none'); }
+    if (f.t === 'buy') { sfx('buy'); bought(s, f.tile); }
     if (f.t === 'build') { sfx('buy'); pop(f.tile); }
     if (f.t === 'deal') sfx('buy');
-    if (f.t === 'offer' && f.to === me) { sfx('card'); if (f.from) pipSay(pl(s, f.from), 'wink', 'none'); }
+    if (f.t === 'offer' && f.to === me) sfx('card');
     if (f.t === 'win' && before?.phase === 'play') sfx('win');
   }
 }
-// Pip pops up in the middle of the board in a driver's colour: happy at a purchase, shocked at rent, a wink for a trade.
-let pipTimer = 0;
-function pipSay(p, face, hat) {
-  const el = $('#pip-say');
-  if (!el || !p) return;
-  paint(el, pipOf(COLORS[p.color], { face, hat }));
-  el.classList.toggle('on', false); void el.offsetWidth; el.classList.toggle('on', true);
-  clearTimeout(pipTimer);
-  pipTimer = setTimeout(() => el.classList.toggle('on', false), 2200);
+// Pip, in the left column, reacts to what happens to you. One reaction per update: the most important wins.
+const pickLine = a => a[Math.floor(Math.random() * a.length)];
+function pipMoments(s, before) {
+  const name = id => pl(s, id)?.name ?? 'someone', say = []; // the bubble shows plain text, so no escaping
+  for (const f of s.fx) {
+    if (f.t === 'win') say.push(s.winner === me ? [9, 'happy', 'We won! Champagne!'] : [9, 'wow', `${name(s.winner)} takes the win. Next race.`]);
+    if (f.t === 'fly' && f.p === me && f.to === 10) say.push([8, 'wow', pickLine(['Into the gravel!', 'Beached. Again.', 'Who put gravel there?'])]);
+    if (f.t === 'pay' && f.from === me && f.to && pl(s, f.to)) say.push([7, 'wow', pickLine([`Ouch. ${num(f.amt)} to ${name(f.to)}.`, `There goes ${num(f.amt)}.`, `${name(f.to)} says thanks.`])]);
+    if (f.t === 'pay' && f.to === me && f.from && pl(s, f.from)) say.push([7, 'happy', pickLine([`Cha-ching! +${num(f.amt)}`, `${name(f.from)} paid up.`, 'Rent day!'])]);
+    if (f.t === 'buy') {
+      const o = s.own[f.tile], t = TILES[f.tile]?.name;
+      if (o?.o === me) say.push([6, 'happy', pickLine([`${t} is ours.`, 'Nice buy!', `Welcome to the family, ${t}.`])]);
+      else if (o) say.push([3, 'focus', `${name(o.o)} grabbed ${t}.`]);
+    }
+    if (f.t === 'build' && s.own[f.tile]?.o === me) say.push([5, 'happy', 'Grandstands up. More rent!']);
+    if (f.t === 'offer' && f.to === me) say.push([6, 'wink', pickLine(['Ooh, a trade offer.', 'Someone wants to deal.'])]);
+    if (f.t === 'roll' && f.p === me && f.d[0] === f.d[1]) say.push([4, 'happy', pickLine(['Double! Go again.', 'Doubles! Push!'])]);
+  }
+  const was = before && cur(before), now = cur(s);
+  if (s.phase === 'play' && now?.id === me && was?.id !== me) say.push([2, 'pills', pickLine(['Your turn. Lights out!', "You're up.", 'Box box... no, stay out. Your turn.'])]);
+  const top = say.sort((a, b) => b[0] - a[0])[0];
+  if (top) pipReact(top[1], top[2]);
 }
 function floatCash(id, amt) {
   const row = $(`[data-seat="${id}"]`);
@@ -347,10 +379,7 @@ const arrow = side => `<svg class="arrow ${side}" viewBox="0 0 24 24" aria-hidde
 const flow = (text, attrs, look = '', extra = '') => `<button class="flow ${look}" ${attrs}>${arrow('in')}${extra}<span>${text}</span>${arrow('out')}</button>`;
 const topbar = right => `<header class="masthead">${logo}<nav>${right}</nav></header>`;
 const pickedHelmet = () => `<span class="ghost">${TEAMS[pick.color].num}</span>${bigHelmet(pick.color)}`;
-// Pip, the mascot, wears the helmet colour you picked.
-const pipInk = c => { const [r, g, b] = [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b > 186 ? '#17181F' : '#fff'; };
-const pipOf = (c, o = {}) => pip({ color: c, ink: pipInk(c), label: '', ...o });
-const showPick = () => { paint($('.hero'), pickedHelmet()); $$('.h-pip').forEach(el => paint(el, pipOf(COLORS[pick.color], { face: el.dataset.face, hat: innerWidth > 640 ? el.dataset.hat : 'none', soft: innerWidth > 640 }))); const el = $('#team'); if (el) paint(el, `${emblem(pick.color)}${HELMETS[pick.color][0]}`); };
+const showPick = () => { paint($('.hero'), pickedHelmet()); const el = $('#team'); if (el) paint(el, `${emblem(pick.color)}${HELMETS[pick.color][0]}`); };
 
 function renderHome() {
   screen = 'home';
@@ -365,7 +394,7 @@ function renderHome() {
       <form id="join">
         <fieldset><legend>Your helmet <b id="team"></b></legend><div class="helmets">${COLORS.map((c, i) => `
           <label title="${HELMETS[i][0]}"><input type="radio" name="color" value="${i}" aria-label="${HELMETS[i][0]}" ${i === pick.color ? 'checked' : ''}>${helmet(c)}</label>`).join('')}</div></fieldset>
-        <h1>Own every<br>circuit<span class="h-pip" data-face="pills" data-hat="radio" aria-hidden="true"></span></h1>
+        <h1>Own every<br>circuit</h1>
         <p class="lead">A property board game for two to six friends. Buy the tracks, build grandstands and charge everyone who stops.</p>
         <div class="entry"><label for="name">Your name</label><input id="name" maxlength="20" autocomplete="nickname" required placeholder="Your name" value="${esc(pick.name)}">
           ${preview ? '' : flow('Join the lobby', 'value="online"', 'main')}
@@ -418,7 +447,7 @@ function renderLobby() {
         const taken = s.players.some(p => p.color === i && p.id !== me);
         return `<button data-act="color" data-c="${i}" aria-label="${HELMETS[i][0]}" title="${HELMETS[i][0]}${taken ? ', taken' : ''}" aria-pressed="${mine.color === i}" ${taken ? 'disabled' : ''}>${helmet(c)}</button>`;
       }).join('')}</div></fieldset>` : ''}
-      <h1>${host ? 'Your<br>lobby' : 'On the<br>grid'}<span class="h-pip" data-face="happy" data-hat="cap" aria-hidden="true"></span></h1>
+      <h1>${host ? 'Your<br>lobby' : 'On the<br>grid'}</h1>
       <p class="lead">${mine
         ? host ? `You're the leader. Start the race when everyone is in.${status === 'solo' ? '' : ' Send friends the invite link to bring them here.'}` : `You're ready. ${esc(leader?.name ?? 'The leader')} starts the race when everyone is in.`
         : 'The lobby is full, so you are watching.'}</p>
@@ -435,7 +464,6 @@ function renderLobby() {
         ? `<button class="btn main big" data-act="start" ${n < 2 ? 'disabled' : ''}>Start game</button><p class="fine">${n < 2 ? 'Waiting for a second player. You can also add a bot.' : `Starts the race for all ${n} players.`}</p>`
         : `<p class="wait"><span class="dot"></span>Waiting for ${esc(leader?.name ?? 'the leader')} to start</p>`}</footer>
     </aside>`);
-  showPick();
 }
 
 // ---------- Board ----------
@@ -456,9 +484,9 @@ function buildBoard() {
   app.innerHTML = `<div class="game">
     <header class="bar">${logo}<div id="sky"></div><div id="status"></div>
       <nav class="tools">${volume}<button class="iconbtn" data-do="help" aria-label="How to play">${icon.help}</button><button class="iconbtn" data-do="leave?" aria-label="Leave game">${icon.leave}</button></nav></header>
-    <div class="rail"></div>
+    <div class="rail"><div class="pip-pen"></div></div>
     <div class="stage"><div class="board">
-      ${rainLayer()}<div class="infield">${kerb}</div><div id="pip-say" aria-hidden="true"></div>
+      ${rainLayer()}<div class="infield">${kerb}</div>
       ${TILES.map((t, i) => {
         const [c, r, side] = cell(i), corner = [0, 10, 18, 28].includes(i);
         return `<button class="tile ${side} ${corner ? 'corner' : ''}" data-tile="${i}" style="grid-area:${r + 1}/${c + 1}${t.g ? `;--g:${GROUPS[t.g].color}` : ''}"></button>`;
@@ -482,7 +510,7 @@ function arrange() {
   const g = $('.game');
   if (!g) return;
   const rail = $('.rail', g), bar = $('.bar', g), side = $('aside', g), parts = [$('.logo', g), $('nav.tools', g)], talk = $('.talk', g);
-  if (roomy.matches) rail.append(...parts, talk);
+  if (roomy.matches) { rail.append(...parts, $('.pip-pen', rail), talk); mountPip($('.pip-pen', rail)); }
   else { bar.prepend(parts[0]); bar.append(parts[1]); side.append(talk); }
   g.classList.toggle('roomy', roomy.matches);
 }
@@ -1027,8 +1055,8 @@ function showHelp() {
     <li><b>Watch the weather.</b> It changes every round. On a dry track, street circuits (Night, City and Park Streets) charge 50% more and tyre depots charge half. On a wet track, tyre depots charge double and street circuits half.</li>
     <li><b>Trade.</b> Use the arrows next to a player to swap places, cash or tow passes at any time.</li>
     <li><b>Stay in the race.</b> If you can't pay a debt, you retire. The last one racing wins, or the richest when the rounds run out.</li>
-    <li><b>Casino round.</b> Type G-A-M-B-L-E (or say "gamble" in chat) to call a vote, at most once every five minutes. If most players agree, everyone gets one bet with cash or places at the normal odds: win and you keep your stake and collect the winnings, miss and the bank keeps the cash and the places go back on sale. Then the race carries on where it stopped.</li>
-    <li><b>Blackjack table.</b> Type B-L-A-C-K-J-A-C-K (or say "blackjack" in chat) to bet your cash against the dealer, once every thirty seconds, while everyone watches. Win and you can deal again or walk away with it; lose and the table closes. A natural 21 pays 3 to 2, and a tie goes to the dealer. The wait never stops a gravel hand or the last-chance roulette.</li>
+    <li><b>Casino round.</b> Type G-A-M-B-L-E (or say "gamble" in chat) to call a vote, as often as you like. If most players agree, everyone gets one bet with cash or places at the normal odds: win and you keep your stake and collect the winnings, miss and the bank keeps the cash and the places go back on sale. Then the race carries on where it stopped.</li>
+    <li><b>Blackjack table.</b> Type B-L-A-C-K-J-A-C-K (or say "blackjack" in chat) to bet your cash against the dealer as often as you like, while everyone watches. Win and you can deal again or walk away with it; lose and the table closes. A natural 21 pays 3 to 2, and a tie goes to the dealer.</li>
     <li><b>Last-chance roulette.</b> Whenever a debt is more than selling and mortgaging everything would raise, you can bet your places on one spin. Your stake times the bet's odds must cover what you're short. Land it and the bank pays the debt, leaves you ${RL_PRIZE} and takes the staked places back on sale. Miss and you're out, just as if you gave up.</li></ul><p class="fine credit">Circuit maps by Tomislav Bacinger. Icons by Phosphor. Both MIT licensed. Team names, emblems and the radio sound belong to their owners. Made for private play; not linked to Formula 1 or any team.</p>`);
 }
 
@@ -1127,8 +1155,6 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'join') {
-    admin = / {6}$/.test($('#name').value);
-    if (admin) keep.set('box-admin', '1', 'sessionStorage'); else keep.drop('box-admin', 'sessionStorage');
     pick = { name: $('#name').value.trim().slice(0, 14), color: Number(new FormData(e.target).get('color') ?? 0) };
     if (!pick.name) { toast('Enter your name first'); return; }
     keep.set('box-name', pick.name);

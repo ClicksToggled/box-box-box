@@ -124,10 +124,10 @@ export function rouletteTimeUp(s) {
 }
 
 // ---------- The casino ----------
-// Typing GAMBLE calls a vote, at most once every five minutes. If most of the players who are here agree, each of
+// Typing GAMBLE calls a vote, as often as anyone likes. If most of the players who are here agree, each of
 // them gets one bet, in seat order from whoever's turn it is, with cash and places at the normal odds. Then the
 // race carries on from exactly where it stopped. Bots don't vote or bet.
-export const CASINO_GAP = 5 * 60 * 1000;
+export const CASINO_GAP = 0; // no wait between casino rounds
 export const voters = s => alive(s).filter(q => !q.bot && !q.away);
 export const votesNeeded = s => Math.floor(voters(s).length / 2) + 1;
 function settleVote(s) {
@@ -421,9 +421,9 @@ function bjFinish(s, p) {
   b.wins = (b.wins || 0) + (b.result === 'win' ? 1 : 0);
   say(s, b.result === 'win' ? 'good' : 'bad', b.result === 'win' ? `wins ${b.paid} at blackjack${natural ? ' with a natural 21' : ''}.` : `loses ${b.bet} at blackjack.`, p.id);
 }
-// A cash table, opened by typing BLACKJACK. Once every thirty seconds for each player, by the host's clock. It never
+// A cash table, opened by typing BLACKJACK, as often as a player likes. It never
 // limits the gravel hand or the debt roulette, which are always there when you need them.
-export const BJ_GAP = 30 * 1000;
+export const BJ_GAP = 0; // no wait between blackjack hands
 function cantCashTable(s, p, now) {
   if (s.phase !== 'play' || p.out) return "You can't do that right now.";
   if (s.bj || s.roulette || s.vote || s.watching) return 'Wait for the table that is open to finish.';

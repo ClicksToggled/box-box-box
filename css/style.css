@@ -750,3 +750,8 @@ html:has(main.home)::-webkit-scrollbar { display: none; }
 .pk-adwatch.pk-closed .pk-frame { animation: none; }
 .prank.pk-adwatch.pk-closed { pointer-events: none; background: rgb(6 6 10 / .3); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .pk-adwatch.pk-closed .pk-frame { pointer-events: auto; }
+
+/* The close on every prank screen: in the video's corner, or the screen's own top right */
+.pk-video .pk-media { position: relative; }
+.prank > .pk-quit { position: fixed; top: 18px; right: 18px; z-index: 3; }
+.pk-ad ~ .pk-quit, .pk-crash > .pk-quit { background: rgb(0 0 0 / .5); }

@@ -184,14 +184,13 @@ function casino() {
   voteTimeUp(s);
   assert.equal(s.vote, null); assert.equal(s.casino, null);
 }
-// Once every five minutes, counted by the host's clock, whether or not the vote passed.
+// No wait between casino rounds: as soon as one vote is over, the next can start.
 {
   const { s, ana, bo, T } = casino();
   act(s, ana.id, { t: 'gamble', now: T });
   voteTimeUp(s);
-  assert.match(act(s, bo.id, { t: 'gamble', now: T + 60_000 }), /opens again in 4 minutes/);
   assert.match(act(s, bo.id, { t: 'gamble' }), /Unknown move/, 'a client with no host stamp is refused');
-  assert.equal(act(s, bo.id, { t: 'gamble', now: T + CASINO_GAP }), null);
+  assert.equal(act(s, bo.id, { t: 'gamble', now: T + CASINO_GAP + 1000 }), null, 'open again straight away');
 }
 // Not over a debt or an auction, and the last-chance roulette isn't offered while the casino runs.
 {

@@ -48,7 +48,7 @@ assert.ok(wins > 900 && losses > 1200 && ties > 50, `wins ${wins} losses ${losse
 }
 // Not in the gravel, no table.
 { const { s, p } = table(); p.gravel = 0; assert.equal(act(s, p.id, { t: 'bjStart' }), "You're not in the gravel."); }
-// Cash table: typed BLACKJACK, once every thirty seconds per player, never blocking the gravel hand.
+// Cash table: typed BLACKJACK, as often as you like, never blocking the gravel hand.
 {
   const T = 1_000_000;
   const { s, p, q } = table(); p.gravel = 0;
@@ -69,14 +69,13 @@ assert.ok(wins > 900 && losses > 1200 && ties > 50, `wins ${wins} losses ${losse
   }
   assert.ok(lost);
   assert.equal(act(s, q.id, { t: 'bjEnd' }), null); assert.equal(s.bj, null);
-  // Thirty-second wait for the cash table.
-  assert.match(act(s, q.id, { t: 'bjCash', now: T + 10_000 }), /opens again for you in 20 seconds/);
+  // No wait for the cash table any more.
   // ...but the gravel hand is still there for the same player, seconds later.
   s.turn = s.players.indexOf(q); s.step = 'roll'; q.gravel = 3;
   assert.equal(act(s, q.id, { t: 'bjStart' }), null, 'gravel blackjack ignores the cash-table wait');
   while (s.bj.step === 'play') act(s, q.id, { t: 'bjStand' });
   act(s, q.id, { t: 'bjEnd' });
-  assert.equal(act(s, q.id, { t: 'bjCash', now: T + BJ_GAP }), null, 'open again after thirty seconds');
+  assert.equal(act(s, q.id, { t: 'bjCash', now: T + BJ_GAP }), null, 'open again straight away');
   // Leaving while choosing a bet costs nothing.
   const cash = q.cash; assert.equal(act(s, q.id, { t: 'bjEnd' }), null); assert.equal(q.cash, cash); assert.equal(s.bj, null);
 }
@@ -103,4 +102,4 @@ assert.ok(wins > 900 && losses > 1200 && ties > 50, `wins ${wins} losses ${losse
   }
   assert.equal(wins, 400);
 }
-console.log(`Blackjack: ${wins} wins, ${losses} losses (${ties} ties to the dealer) in 3000 hands; the rules hold. Cash table, its thirty-second wait and the gravel exception work.`);
+console.log(`Blackjack: ${wins} wins, ${losses} losses (${ties} ties to the dealer) in 3000 hands; the rules hold. Cash table, no wait between hands and the gravel exception work.`);

@@ -1,4 +1,4 @@
-// Race control: a secret panel for whoever joins with six spaces after their name.
+// Race control: a secret panel, full for the device holding the pit wall key (js/pitwall.js), pranks only for ADMIN.
 // A prank travels through the host to one player or to everyone. Nothing about it enters the game state,
 // so the other players never see who sent it or that the panel exists.
 import { wordmark } from './logo.js';
@@ -25,7 +25,13 @@ const clip = src => { const el = new Audio(src); el.volume = level(); el.play().
 // Each screen takes o = { arg, host, onEnd }. arg is the sender's pick (which meme, which error code), so a mirror
 // shows exactly what the target sees. host draws it inside race control's mirror window instead of over the page.
 // onEnd(how) runs once when it goes away.
-const live = new Map();
+const live = new Map(), KEEP = new Set(['meme', 'adwatch']);
+// Escape closes the newest screen, the same as its close button.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const top = [...live].reverse().find(([k]) => !KEEP.has(k));
+  if (top) end(top[0], top[1], 'closed');
+});
 function layer(kind, html, o = {}) {
   const el = document.createElement('div');
   el.className = `prank pk-${kind}`;
@@ -39,6 +45,15 @@ function layer(kind, html, o = {}) {
   }
   const old = live.get(kind);
   if (old) end(kind, old, 'replaced');
+  // Every screen gets a real close in its top-right corner, so nobody has to sit through one. Memes have their own,
+  // and the sponsor ad in the gravel has its own rules.
+  if (!KEEP.has(kind)) {
+    const shut = document.createElement('button');
+    shut.type = 'button'; shut.className = 'pk-close pk-quit'; shut.setAttribute('aria-label', 'Close');
+    shut.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    shut.onclick = () => end(kind, el, 'closed');
+    ($('.pk-media', el) ?? el).append(shut);
+  }
   // A popover sits above everything, open dialogs included.
   el.popover = 'manual';
   document.body.append(el);
@@ -56,6 +71,7 @@ export function closeLayer(kind, el) { end(kind, el, 'watched'); }
 function end(kind, el, how = 'ended') {
   if (el.ended || (!el.mirror && live.get(kind) !== el)) return;
   el.ended = true;
+  el.querySelector('video')?.pause();
   if (!el.mirror) live.delete(kind);
   el.classList.add('out');
   setTimeout(() => el.remove(), 260);

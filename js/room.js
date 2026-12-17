@@ -5,6 +5,7 @@ import { newGame, addPlayer, act, endAuction, say, pl, cur, makeAdmin, isAdmin, 
 import { autoMove } from './bot.js';
 import { PACE } from './board.js';
 import { listen, dial } from './relay.js';
+import { pitCheck } from './pitwall.js';
 
 const CDN = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 const PING = 3000, LOST = 12000, AWAY_GRACE = 15000;
@@ -115,7 +116,7 @@ export class Room {
   }
 
   hello() {
-    return JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color, ...(this.admin ? { rc: 1 } : {}) });
+    return JSON.stringify({ t: 'hello', key: this.key, name: this.name, color: this.color, ...(this.admin ? { rc: this.admin } : {}) });
   }
 
   fromHost(raw) {
@@ -227,7 +228,10 @@ export class Room {
       if (m.t === 'hello' && !info && typeof m.key === 'string') {
         const s = this.state, before = s.players.length;
         const p = this.seat(s, hash(m.key), cleanName(m.name), m.color);
-        if (m.rc === 1) makeAdmin(s, p?.id);
+        // Race control only for a seat whose hello carries a pit wall signature for this room and this seat.
+        if (p && typeof m.rc === 'string') pitCheck(`${this.id}|${m.key}`, m.rc).then(ok => {
+          if (ok && this.state && pl(this.state, p.id) && !isAdmin(this.state, p.id)) { makeAdmin(this.state, p.id); this.state.fx = []; this.publish(); }
+        });
         for (const [old, i] of this.conns) if (p && i.id === p.id) { this.conns.delete(old); old.close(); }
         this.conns.set(c, { id: p?.id ?? null, heard: Date.now() });
         s.fx = s.players.length > before ? [{ t: 'join' }] : [];
